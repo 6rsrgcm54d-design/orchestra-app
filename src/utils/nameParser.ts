@@ -8,7 +8,7 @@ export interface LevelTemplate {
 
 export const DEFAULT_LEVEL_TEMPLATES: Record<number, string> = {
   5: 'atingiu o nível excelente! Deve continuar.',
-  4: 'demonstrou um desempenho muito bom e consistente no naipe.',
+  4: 'demonstrou um bom desempenho e consistente no naipe.',
   3: 'atingiu um nível satisfatório, devendo reforçar o estudo regular das peças.',
   2: 'apresenta dificuldades no acompanhamento do naipe, necessitando de maior dedicação e estudo.',
   1: 'não atingiu o nível mínimo exigido para o programa da orquestra.',
@@ -16,7 +16,7 @@ export const DEFAULT_LEVEL_TEMPLATES: Record<number, string> = {
 
 export const LEVEL_LABELS: Record<number, { label: string; badge: string; stars: string }> = {
   5: { label: 'Excelente', badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700', stars: '★★★★★' },
-  4: { label: 'Muito Bom', badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-300 dark:border-blue-700', stars: '★★★★☆' },
+  4: { label: 'Bom', badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-300 dark:border-blue-700', stars: '★★★★☆' },
   3: { label: 'Satisfatório', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-700', stars: '★★★☆☆' },
   2: { label: 'Insuficiente', badge: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border-orange-300 dark:border-orange-700', stars: '★★☆☆☆' },
   1: { label: 'Muito Fraco', badge: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border-rose-300 dark:border-rose-700', stars: '★☆☆☆☆' },

@@ -281,7 +281,7 @@ function deduceScore(obs: string): number {
   if (!obs) return 0;
   const lower = obs.toLowerCase();
   if (lower.includes('excelente') || /^[5]\b/.test(obs.trim())) return 5;
-  if (lower.includes('muito bom') || /^[4]\b/.test(obs.trim())) return 4;
+  if (lower.includes('muito bom') || /\bbom\b/.test(lower) || /^[4]\b/.test(obs.trim())) return 4;
   if (lower.includes('satisfat') || /^[3]\b/.test(obs.trim())) return 3;
   if (lower.includes('insuficiente') || lower.includes('dificuldade') || /^[2]\b/.test(obs.trim())) return 2;
   if (lower.includes('muito fraco') || lower.includes('não atingiu') || lower.includes('nao atingiu') || /^[1]\b/.test(obs.trim())) return 1;
