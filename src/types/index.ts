@@ -244,6 +244,16 @@ export interface Piece {
   orquestra?: string;
 }
 
+// ─── Períodos Letivos ────────────────────────────────────────────────────────
+
+export type Periodo = 1 | 2 | 3;
+
+export const PERIODOS: { value: Periodo; label: string; short: string }[] = [
+  { value: 1, label: '1º Período', short: '1º P' },
+  { value: 2, label: '2º Período', short: '2º P' },
+  { value: 3, label: '3º Período', short: '3º P' },
+];
+
 // ─── Evaluations ─────────────────────────────────────────────────────────────
 
 export interface Criteria {
@@ -257,6 +267,7 @@ export interface Criteria {
 export interface Evaluation {
   id: string;
   rowIndex: number;
+  periodo?: Periodo; // 1 = 1º Período (default), 2 = 2º Período, 3 = 3º Período
   ordem?: string; // Nº de Ordem
   nomeAluno: string;
   grau?: string;
@@ -391,6 +402,7 @@ export interface SheetsMeta {
 export interface ProvaRecord {
   id: string;
   rowIndex: number;
+  periodo?: Periodo; // 1 = 1º Período (default), 2 = 2º Período, 3 = 3º Período
   ordem: string;
   nomeAluno: string;
   naipe: string;

@@ -10,10 +10,11 @@ import {
   Award,
   Sparkles,
   TrendingUp,
+  Calendar,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import type { ProvaRecord, Student } from '../../types';
-import { calcClassificacaoFinal } from '../../types';
+import type { ProvaRecord, Student, Periodo } from '../../types';
+import { calcClassificacaoFinal, PERIODOS } from '../../types';
 import { exportProvasToCSV } from '../../utils/csvExport';
 import { sanitizeOrchestraList, isSameOrchestra, normalizeOrchestraName, CANONICAL_ORCHESTRAS } from '../../utils/orchestras';
 
@@ -33,9 +34,10 @@ interface ProvasViewProps {
       fraseado?: number | null;
       timbre?: number | null;
     },
-    rowIndex?: number
+    rowIndex?: number,
+    periodo?: Periodo
   ) => Promise<void>;
-  onSaveAll?: (provas: ProvaRecord[], allStudents?: Student[]) => Promise<void>;
+  onSaveAll?: (provas: ProvaRecord[], allStudents?: Student[], periodo?: Periodo) => Promise<void>;
 }
 
 function studentKey(nome: string, orquestra?: string): string {
@@ -202,6 +204,9 @@ export default function ProvasView({
   onSaveSingleProva,
   onSaveAll,
 }: ProvasViewProps) {
+  // Período Letivo (1º, 2º, 3º Período)
+  const [selectedPeriodo, setSelectedPeriodo] = useState<Periodo>(1);
+
   // Filtros
   const [selectedOrchestra, setSelectedOrchestra] = useState<string>('todas');
   const [search, setSearch] = useState('');
@@ -212,20 +217,38 @@ export default function ProvasView({
   const [isSaving, setIsSaving] = useState(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
-  // Mapa local indexado por aluno
+  // Mapa local indexado por aluno (do período selecionado)
   const [provaMap, setProvaMap] = useState<Record<string, ProvaRecord>>({});
   const saveTimeoutsRef = useRef<Record<string, any>>({});
 
+  // Provas filtradas pelo período selecionado (registos existentes sem período pertencem ao 1º Período)
+  const periodProvas = useMemo(
+    () => provas.filter((p) => (p.periodo || 1) === selectedPeriodo),
+    [provas, selectedPeriodo]
+  );
+
+  // Contagem de provas avaliadas por período
+  const periodCounts = useMemo(() => {
+    const counts: Record<Periodo, number> = { 1: 0, 2: 0, 3: 0 };
+    provas.forEach((p) => {
+      const per: Periodo = p.periodo || 1;
+      if (p.classificacaoFinal !== null && p.classificacaoFinal !== undefined) {
+        counts[per] = (counts[per] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [provas]);
+
   useEffect(() => {
     const map: Record<string, ProvaRecord> = {};
-    provas.forEach((p) => {
+    periodProvas.forEach((p) => {
       const key = studentKey(p.nomeAluno, p.orquestra);
       map[key] = p;
       const keyNameOnly = studentKey(p.nomeAluno, '');
       if (!map[keyNameOnly]) map[keyNameOnly] = p;
     });
     setProvaMap(map);
-  }, [provas]);
+  }, [periodProvas]);
 
   // Orquestras musicais disponíveis
   const availableOrchestras = useMemo(() => {
@@ -294,9 +317,11 @@ export default function ProvasView({
 
     const finalScore = calcClassificacaoFinal(currentParams);
 
+    const targetPeriodo = selectedPeriodo;
     const updated: ProvaRecord = {
-      id: existing?.id || `prova-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
+      id: existing?.id || `prova-p${targetPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
       rowIndex: existing?.rowIndex ?? -1,
+      periodo: targetPeriodo,
       ordem: student.numero || existing?.ordem || '',
       nomeAluno: student.nome,
       naipe: student.naipe || existing?.naipe || '',
@@ -318,7 +343,7 @@ export default function ProvasView({
         clearTimeout(saveTimeoutsRef.current[key]);
       }
       saveTimeoutsRef.current[key] = setTimeout(() => {
-        onSaveSingleProva(student, currentParams, existing?.rowIndex).catch((e) => {
+        onSaveSingleProva(student, currentParams, existing?.rowIndex, targetPeriodo).catch((e) => {
           console.error('Erro ao guardar prova:', e);
         });
       }, 700);
@@ -417,14 +442,15 @@ export default function ProvasView({
             fraseado: null,
             timbre: null,
           },
-          existing.rowIndex
+          existing.rowIndex,
+          selectedPeriodo
         );
       }
-      toast.success(`Prova de ${student.nome} limpa. Aluno mantido na folha.`);
+      toast.success(`Prova de ${student.nome} (${selectedPeriodo}º Período) limpa. Aluno mantido na folha.`);
     }
   };
 
-  // Guardar todas as provas no Google Sheets
+  // Guardar todas as provas do período selecionado no Google Sheets
   const handleSaveToSheets = async () => {
     if (!onSaveAll) return;
     setIsSaving(true);
@@ -432,7 +458,7 @@ export default function ProvasView({
       const provasList = Object.values(provaMap).filter(
         (p) => p.classificacaoFinal !== null || p.afinacao !== null
       );
-      await onSaveAll(provasList, students);
+      await onSaveAll(provasList, students, selectedPeriodo);
       setHasUnsavedChanges(false);
     } finally {
       setIsSaving(false);
@@ -463,12 +489,65 @@ export default function ProvasView({
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
+      {/* Seletor de Período Letivo (1º, 2º, 3º Período) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-gray-800 p-3 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-xl bg-orchestra-gold/15 text-orchestra-gold flex items-center justify-center flex-shrink-0">
+            <Calendar size={17} />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-gray-900 dark:text-white leading-tight">
+              Período Letivo — Provas
+            </p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+              As classificações já lançadas correspondem ao 1º Período. Cada período tem a sua aba no Google Sheets.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-900/60 p-1 rounded-xl">
+          {PERIODOS.map((per) => {
+            const isActive = selectedPeriodo === per.value;
+            const count = periodCounts[per.value] || 0;
+            return (
+              <button
+                key={per.value}
+                type="button"
+                onClick={() => {
+                  setSelectedPeriodo(per.value);
+                  setHasUnsavedChanges(false);
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  isActive
+                    ? 'bg-orchestra-gold text-orchestra-navy shadow-sm'
+                    : 'text-gray-600 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-gray-800'
+                }`}
+              >
+                <span>{per.label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                    isActive
+                      ? 'bg-orchestra-navy/15 text-orchestra-navy'
+                      : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Barra de Topo */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
             <Award className="text-orchestra-gold" size={24} />
             <span>Pauta de Provas</span>
+            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-orchestra-gold/15 text-orchestra-gold border border-orchestra-gold/30">
+              {selectedPeriodo}º Período
+            </span>
           </h1>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
             Avaliação por parâmetros musicais (0 a 100%) com cálculo automático da média arredondada a 5%
@@ -496,9 +575,12 @@ export default function ProvasView({
           <button
             onClick={() => {
               const currentList = Object.values(provaMap);
-              exportProvasToCSV(currentList.length > 0 ? currentList : provas);
+              exportProvasToCSV(
+                currentList.length > 0 ? currentList : periodProvas,
+                `provas_${selectedPeriodo}_periodo.csv`
+              );
             }}
-            disabled={provas.length === 0 && Object.keys(provaMap).length === 0}
+            disabled={periodProvas.length === 0 && Object.keys(provaMap).length === 0}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl transition-all disabled:opacity-40"
           >
             <Download size={14} />

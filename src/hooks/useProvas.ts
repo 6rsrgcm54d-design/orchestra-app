@@ -10,11 +10,18 @@ import {
   INITIAL_LOCAL_DATA,
 } from '../api/sheetsApi';
 import { useSheets } from '../context/SheetsContext';
-import type { ProvaRecord, Student, SheetsMeta, SheetItem } from '../types';
+import type { ProvaRecord, Student, SheetsMeta, SheetItem, Periodo } from '../types';
 import { calcClassificacaoFinal } from '../types';
 import { safeStorage } from '../utils/storage';
+import { extractPeriodFromTabTitle } from './useEvaluations';
 
 const DEFAULT_PROVAS_TAB = 'Provas';
+
+export function getDefaultProvasTabName(periodo: Periodo = 1): string {
+  if (periodo === 2) return 'Provas 2º Período';
+  if (periodo === 3) return 'Provas 3º Período';
+  return DEFAULT_PROVAS_TAB;
+}
 
 export const PROVAS_HEADER = [
   'Ordem',
@@ -31,17 +38,23 @@ export const PROVAS_HEADER = [
   'Classificação final',
 ];
 
-export function getProvasTabName(sheetsMeta?: SheetsMeta | null): string {
-  if (!sheetsMeta?.sheets?.length) return DEFAULT_PROVAS_TAB;
+export function getProvasTabName(sheetsMeta?: SheetsMeta | null, periodo: Periodo = 1): string {
+  const defaultTab = getDefaultProvasTabName(periodo);
+  if (!sheetsMeta?.sheets?.length) return defaultTab;
+
   const found = sheetsMeta.sheets.find((s: SheetItem) => {
-    const t = (s.properties.title || '')
+    const title = s.properties.title || '';
+    const t = title
       .trim()
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
-    return t === 'provas' || t.includes('prova');
+    if (!(t === 'provas' || t.includes('prova'))) return false;
+    const p = extractPeriodFromTabTitle(title);
+    if (periodo === 1) return p === null || p === 1;
+    return p === periodo;
   });
-  return found ? found.properties.title : DEFAULT_PROVAS_TAB;
+  return found ? found.properties.title : defaultTab;
 }
 
 export function formatSheetRange(tab: string, range: string): string {
@@ -203,7 +216,7 @@ export function buildRowValues(
   return row;
 }
 
-function rowToProva(row: string[], rowIndex: number, mapping: HeaderMapping): ProvaRecord {
+function rowToProva(row: string[], rowIndex: number, mapping: HeaderMapping, periodo: Periodo = 1): ProvaRecord {
   const ordem = mapping.colOrdem !== -1 ? (row[mapping.colOrdem] || '').trim() : '';
   const nomeAluno = mapping.colNome !== -1 ? (row[mapping.colNome] || '').trim() : '';
   const naipe = mapping.colNaipe !== -1 ? (row[mapping.colNaipe] || '').trim() : '';
@@ -231,8 +244,9 @@ function rowToProva(row: string[], rowIndex: number, mapping: HeaderMapping): Pr
   }
 
   return {
-    id: `prova-${rowIndex}-${nomeAluno.toLowerCase().replace(/\s+/g, '-') || rowIndex}`,
+    id: `prova-p${periodo}-${rowIndex}-${nomeAluno.toLowerCase().replace(/\s+/g, '-') || rowIndex}`,
     rowIndex,
+    periodo,
     ordem,
     nomeAluno,
     naipe,
@@ -255,7 +269,9 @@ function getInitialProvas(): ProvaRecord[] {
   if (saved !== null) {
     try {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        return parsed.map((p: ProvaRecord) => ({ ...p, periodo: p.periodo || 1 }));
+      }
     } catch {}
   }
   return [];
@@ -265,90 +281,118 @@ export function useProvas() {
   const { config, sheetsMeta, refreshMeta } = useSheets();
   const [provas, setProvas] = useState<ProvaRecord[]>(getInitialProvas);
   const [isLoading, setIsLoading] = useState(false);
-  const lastMappingRef = useRef<HeaderMapping>(parseHeader(PROVAS_HEADER));
+  const lastMappingsRef = useRef<Record<Periodo, HeaderMapping>>({
+    1: parseHeader(PROVAS_HEADER),
+    2: parseHeader(PROVAS_HEADER),
+    3: parseHeader(PROVAS_HEADER),
+  });
 
-  // Garante que a aba 'Provas' existe no Google Sheets
-  const ensureTabExists = useCallback(async (): Promise<string> => {
-    if (!config) return DEFAULT_PROVAS_TAB;
-    const tabName = getProvasTabName(sheetsMeta);
-    if (!isAppsScript(config.spreadsheetId) && !isLocalId(config.spreadsheetId)) {
-      if (sheetsMeta && !sheetsMeta.sheets.some((s) => s.properties.title.toLowerCase() === tabName.toLowerCase())) {
+  // Garante que a aba de Provas de um período (ou de todos os 3 períodos) existe no Google Sheets
+  const ensureTabExists = useCallback(
+    async (periodo: Periodo = 1): Promise<string> => {
+      const tabName = getProvasTabName(sheetsMeta, periodo);
+      if (!config || isLocalId(config.spreadsheetId)) return tabName;
+      const existingTitles = (sheetsMeta?.sheets || []).map((s) => s.properties.title.trim().toLowerCase());
+      if (!existingTitles.includes(tabName.trim().toLowerCase())) {
         try {
-          await ensureSheetExists(config.spreadsheetId, sheetsMeta.sheets, tabName);
+          await ensureSheetExists(config.spreadsheetId, sheetsMeta?.sheets, tabName, PROVAS_HEADER);
           await refreshMeta();
         } catch (e) {
-          console.warn('Erro ao criar aba Provas:', e);
+          console.warn(`Erro ao criar aba ${tabName}:`, e);
         }
       }
-    }
-    return tabName;
-  }, [config, sheetsMeta, refreshMeta]);
+      return tabName;
+    },
+    [config, sheetsMeta, refreshMeta]
+  );
 
-  // Carrega as provas do Google Sheets
+  // Carrega as provas de todos os 3 períodos do Google Sheets
   const load = useCallback(async () => {
     if (!config) return;
     setIsLoading(true);
     try {
-      const tabName = await ensureTabExists();
-      // Lê até coluna Z para abranger todas as colunas
-      const rows = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A:Z'));
-      if (rows.length > 0) {
-        let headerRow = rows[0];
-        let mapping = parseHeader(headerRow);
+      const allLoaded: ProvaRecord[] = [];
+      const metaTitles = (sheetsMeta?.sheets || []).map((s) => s.properties.title.trim().toLowerCase());
+      const hasMetaList = metaTitles.length > 0;
+      const isScript = isAppsScript(config.spreadsheetId);
 
-        // Se o cabeçalho não tem afinação ou classificação, atualiza com o cabeçalho padrão
-        if (mapping.colAfinacao === -1 || mapping.colClassificacao === -1) {
-          headerRow = PROVAS_HEADER;
-          await updateRange(config.spreadsheetId, formatSheetRange(tabName, `A1:${colToLetter(PROVAS_HEADER.length)}1`), [PROVAS_HEADER]);
-          mapping = parseHeader(headerRow);
+      const periodos: Periodo[] = [1, 2, 3];
+      for (const p of periodos) {
+        const tabName = p === 1 ? await ensureTabExists(1) : getProvasTabName(sheetsMeta, p);
+        const tabExists = !hasMetaList || metaTitles.includes(tabName.trim().toLowerCase());
+
+        if (p > 1 && isScript && !tabExists) {
+          continue;
         }
 
-        lastMappingRef.current = mapping;
+        try {
+          // Lê até coluna Z para abranger todas as colunas
+          const rows = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A:Z'));
+          if (rows && rows.length > 0) {
+            let headerRow = rows[0];
+            let mapping = parseHeader(headerRow);
 
-        const loaded = rows
-          .slice(1)
-          .map((row, i) => rowToProva(row, i + 2, mapping))
-          .filter(
-            (p) =>
-              p.classificacaoFinal !== null ||
-              p.afinacao !== null ||
-              p.precisaoRitmica !== null ||
-              p.tempo !== null ||
-              p.timbre !== null
-          );
+            // Se o cabeçalho não tem afinação ou classificação, atualiza com o cabeçalho padrão
+            if (mapping.colAfinacao === -1 || mapping.colClassificacao === -1) {
+              headerRow = PROVAS_HEADER;
+              await updateRange(config.spreadsheetId, formatSheetRange(tabName, `A1:${colToLetter(PROVAS_HEADER.length)}1`), [PROVAS_HEADER]);
+              mapping = parseHeader(headerRow);
+            }
 
-        setProvas(loaded);
-        safeStorage.setItem(CACHE_PROVAS_KEY, JSON.stringify(loaded));
+            lastMappingsRef.current[p] = mapping;
+
+            const loadedForPeriod = rows
+              .slice(1)
+              .map((row, i) => rowToProva(row, i + 2, mapping, p))
+              .filter(
+                (rec) =>
+                  rec.classificacaoFinal !== null ||
+                  rec.afinacao !== null ||
+                  rec.precisaoRitmica !== null ||
+                  rec.tempo !== null ||
+                  rec.timbre !== null
+              );
+
+            allLoaded.push(...loadedForPeriod);
+          }
+        } catch {
+          // Ignora se a aba do 2º/3º período ainda não existir
+        }
       }
+
+      setProvas(allLoaded);
+      safeStorage.setItem(CACHE_PROVAS_KEY, JSON.stringify(allLoaded));
     } catch (err) {
       toast.error(`Erro ao carregar provas: ${err instanceof Error ? err.message : 'Erro'}`);
     } finally {
       setIsLoading(false);
     }
-  }, [config, ensureTabExists]);
+  }, [config, sheetsMeta, ensureTabExists]);
 
   // Atualização local imediata
   const updateLocalProva = useCallback((updated: ProvaRecord) => {
+    const targetPeriodo = updated.periodo || 1;
     setProvas((prev) => {
       const idx = prev.findIndex(
         (p) =>
-          p.id === updated.id ||
-          (p.nomeAluno.toLowerCase().trim() === updated.nomeAluno.toLowerCase().trim() &&
-            (!p.orquestra || !updated.orquestra || p.orquestra.trim().toLowerCase() === updated.orquestra.trim().toLowerCase()))
+          (p.periodo || 1) === targetPeriodo &&
+          (p.id === updated.id ||
+            (p.nomeAluno.toLowerCase().trim() === updated.nomeAluno.toLowerCase().trim() &&
+              (!p.orquestra || !updated.orquestra || p.orquestra.trim().toLowerCase() === updated.orquestra.trim().toLowerCase())))
       );
       let next: ProvaRecord[];
       if (idx >= 0) {
         next = [...prev];
-        next[idx] = { ...next[idx], ...updated };
+        next[idx] = { ...next[idx], ...updated, periodo: targetPeriodo };
       } else {
-        next = [...prev, updated];
+        next = [...prev, { ...updated, periodo: targetPeriodo }];
       }
       safeStorage.setItem(CACHE_PROVAS_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
 
-  // Grava a prova de um aluno em tempo real no Google Sheets
+  // Grava a prova de um aluno em tempo real no Google Sheets (no período selecionado)
   const saveSingleProva = useCallback(
     async (
       student: { numero?: string; nome: string; naipe?: string; orquestra?: string },
@@ -361,9 +405,9 @@ export function useProvas() {
         fraseado?: number | null;
         timbre?: number | null;
       },
-      rowIndex?: number
+      rowIndex?: number,
+      periodo: Periodo = 1
     ) => {
-      const tabName = getProvasTabName(sheetsMeta);
       const finalScore = calcClassificacaoFinal(params);
       const isClearing = finalScore === null;
 
@@ -372,6 +416,7 @@ export function useProvas() {
         setProvas((prev) => {
           const next = prev.filter(
             (p) =>
+              (p.periodo || 1) !== periodo ||
               !(
                 p.nomeAluno.trim().toLowerCase() === student.nome.trim().toLowerCase() &&
                 (!p.orquestra || !student.orquestra || p.orquestra.trim().toLowerCase() === student.orquestra.trim().toLowerCase())
@@ -382,8 +427,9 @@ export function useProvas() {
         });
       } else {
         const updated: ProvaRecord = {
-          id: `prova-${student.nome.toLowerCase().replace(/\s+/g, '-')}`,
+          id: `prova-p${periodo}-${student.nome.toLowerCase().replace(/\s+/g, '-')}`,
           rowIndex: rowIndex || -1,
+          periodo,
           ordem: student.numero || '',
           nomeAluno: student.nome,
           naipe: student.naipe || '',
@@ -403,15 +449,25 @@ export function useProvas() {
       if (!config) return;
 
       try {
-        let mapping = lastMappingRef.current;
+        const tabName = await ensureTabExists(periodo);
+        let mapping = lastMappingsRef.current[periodo] || parseHeader(PROVAS_HEADER);
         let targetRowIndex = rowIndex || -1;
 
         // Se ainda não temos o targetRowIndex ou o mapping não tem colunas, consulta o cabeçalho
         if (targetRowIndex <= 1) {
-          const rows = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A:Z'));
+          let rows: string[][] = [];
+          try {
+            rows = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A:Z'));
+          } catch {
+            rows = [];
+          }
+          if (rows.length === 0 && !isClearing) {
+            await updateRange(config.spreadsheetId, formatSheetRange(tabName, `A1:${colToLetter(PROVAS_HEADER.length)}1`), [PROVAS_HEADER]);
+            rows = [PROVAS_HEADER];
+          }
           if (rows.length > 0) {
             mapping = parseHeader(rows[0]);
-            lastMappingRef.current = mapping;
+            lastMappingsRef.current[periodo] = mapping;
           }
           if (rows.length > 1) {
             const targetName = student.nome.trim().toLowerCase();
@@ -445,35 +501,47 @@ export function useProvas() {
         toast.error(`Erro ao guardar no Google Sheets: ${err instanceof Error ? err.message : 'Erro'}`);
       }
     },
-    [config, sheetsMeta, updateLocalProva]
+    [config, ensureTabExists, updateLocalProva]
   );
 
-  // Guarda todas as provas no Google Sheets (sincronizando todos os alunos)
+  // Guarda todas as provas de um período no Google Sheets (sincronizando todos os alunos)
   const saveAllProvas = useCallback(
-    async (provasToSave: ProvaRecord[], allStudents?: Student[]) => {
-      const validProvas = provasToSave.filter(
-        (p) =>
-          p.classificacaoFinal !== null ||
-          p.afinacao !== null ||
-          p.precisaoRitmica !== null ||
-          p.timbre !== null
-      );
-      setProvas(validProvas);
-      safeStorage.setItem(CACHE_PROVAS_KEY, JSON.stringify(validProvas));
+    async (provasToSave: ProvaRecord[], allStudents?: Student[], periodo: Periodo = 1) => {
+      const validProvas = provasToSave
+        .filter(
+          (p) =>
+            p.classificacaoFinal !== null ||
+            p.afinacao !== null ||
+            p.precisaoRitmica !== null ||
+            p.timbre !== null
+        )
+        .map((p) => ({ ...p, periodo }));
+
+      setProvas((prev) => {
+        const otherPeriods = prev.filter((p) => (p.periodo || 1) !== periodo);
+        const merged = [...otherPeriods, ...validProvas];
+        safeStorage.setItem(CACHE_PROVAS_KEY, JSON.stringify(merged));
+        return merged;
+      });
 
       if (!config) {
-        toast.success('Provas guardadas localmente!');
+        toast.success(`Provas do ${periodo}º Período guardadas localmente!`);
         return;
       }
 
-      const toastId = toast.loading('A guardar provas no Google Sheets...');
+      const toastId = toast.loading(`A guardar provas do ${periodo}º Período no Google Sheets...`);
       try {
-        const tabName = await ensureTabExists();
+        const tabName = await ensureTabExists(periodo);
 
         // Lê o cabeçalho existente para respeitar a disposição de colunas do utilizador
-        const existingData = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A:Z'));
+        let existingData: string[][] = [];
+        try {
+          existingData = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A:Z'));
+        } catch {
+          existingData = [];
+        }
         let mapping = existingData.length > 0 ? parseHeader(existingData[0]) : parseHeader(PROVAS_HEADER);
-        lastMappingRef.current = mapping;
+        lastMappingsRef.current[periodo] = mapping;
 
         const headerRow = mapping.rawHeader.length >= 10 ? mapping.rawHeader : PROVAS_HEADER;
 
@@ -529,7 +597,7 @@ export function useProvas() {
 
         const endColLetter = colToLetter(rows[0].length);
         await updateRange(config.spreadsheetId, formatSheetRange(tabName, `A1:${endColLetter}${rows.length}`), rows);
-        toast.success(`${rows.length - 1} provas sincronizadas no Google Sheets!`, { id: toastId });
+        toast.success(`${rows.length - 1} provas (${periodo}º Período) sincronizadas no Google Sheets!`, { id: toastId });
         await load();
       } catch (err) {
         toast.error(`Erro ao guardar provas: ${err instanceof Error ? err.message : 'Erro'}`, { id: toastId });
@@ -540,35 +608,38 @@ export function useProvas() {
 
   const ensureHeaders = useCallback(async () => {
     if (!config) return;
-    try {
-      const tabName = await ensureTabExists();
-      const evalRows = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A1:Z1'));
-      if (!evalRows.length || !evalRows[0].some((c) => /afina/i.test(c))) {
-        await updateRange(
-          config.spreadsheetId,
-          formatSheetRange(tabName, `A1:${colToLetter(PROVAS_HEADER.length)}1`),
-          [PROVAS_HEADER]
-        );
-      } else {
-        const header = evalRows[0];
-        const hasTimbre = header.some((c) => /timbre/i.test(c));
-        if (!hasTimbre) {
-          const classIdx = header.findIndex((c) => /classifica|final/i.test(c));
-          const newHeader = [...header];
-          if (classIdx >= 0) {
-            newHeader.splice(classIdx, 0, 'Timbre');
-          } else {
-            newHeader.push('Timbre');
-          }
+    const periodos: Periodo[] = [1, 2, 3];
+    for (const p of periodos) {
+      try {
+        const tabName = await ensureTabExists(p);
+        const evalRows = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A1:Z1'));
+        if (!evalRows.length || !evalRows[0].some((c) => /afina/i.test(c))) {
           await updateRange(
             config.spreadsheetId,
-            formatSheetRange(tabName, `A1:${colToLetter(newHeader.length)}1`),
-            [newHeader]
+            formatSheetRange(tabName, `A1:${colToLetter(PROVAS_HEADER.length)}1`),
+            [PROVAS_HEADER]
           );
+        } else {
+          const header = evalRows[0];
+          const hasTimbre = header.some((c) => /timbre/i.test(c));
+          if (!hasTimbre) {
+            const classIdx = header.findIndex((c) => /classifica|final/i.test(c));
+            const newHeader = [...header];
+            if (classIdx >= 0) {
+              newHeader.splice(classIdx, 0, 'Timbre');
+            } else {
+              newHeader.push('Timbre');
+            }
+            await updateRange(
+              config.spreadsheetId,
+              formatSheetRange(tabName, `A1:${colToLetter(newHeader.length)}1`),
+              [newHeader]
+            );
+          }
         }
+      } catch {
+        // Ignora erro inicial
       }
-    } catch {
-      // Ignora erro inicial
     }
   }, [config, ensureTabExists]);
 

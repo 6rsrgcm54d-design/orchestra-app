@@ -91,7 +91,14 @@ function doPost(e) {
   var sheet = findSheet(ss, sheetName);
 
   if (!sheet) {
-    sheet = initDefaultSheet(ss, sheetName);
+    sheet = initDefaultSheet(ss, sheetName, data.headers);
+  }
+
+  if (action === 'ensureSheet') {
+    if (sheet.getLastRow() === 0 && data.headers && data.headers.length > 0) {
+      sheet.appendRow(data.headers);
+    }
+    return jsonResponse({ success: true, sheet: sheet.getName() });
   }
 
   if (action === 'clear') {
@@ -142,23 +149,43 @@ function doPost(e) {
   return jsonResponse({ success: false, error: 'Unknown action' });
 }
 
+function extractPeriodTag(str) {
+  var s = String(str || '').toLowerCase();
+  if (s.indexOf('2º') !== -1 || s.indexOf('2°') !== -1 || s.indexOf('2p') !== -1 || s.indexOf('2 periodo') !== -1 || s.indexOf('2 período') !== -1) return '2';
+  if (s.indexOf('3º') !== -1 || s.indexOf('3°') !== -1 || s.indexOf('3p') !== -1 || s.indexOf('3 periodo') !== -1 || s.indexOf('3 período') !== -1) return '3';
+  if (s.indexOf('1º') !== -1 || s.indexOf('1°') !== -1 || s.indexOf('1p') !== -1 || s.indexOf('1 periodo') !== -1 || s.indexOf('1 período') !== -1) return '1';
+  return '';
+}
+
 function findSheet(ss, name) {
   if (!name) return null;
   var direct = ss.getSheetByName(name);
   if (direct) return direct;
   var clean = String(name).trim().toLowerCase();
+  var targetPeriod = extractPeriodTag(clean);
   var sheets = ss.getSheets();
+  // 1. Correspondência exata (case-insensitive)
   for (var i = 0; i < sheets.length; i++) {
     var cur = sheets[i].getName().trim().toLowerCase();
-    if (cur === clean || cur.indexOf(clean) !== -1 || clean.indexOf(cur) !== -1) {
-      return sheets[i];
+    if (cur === clean) return sheets[i];
+  }
+  // 2. Correspondência parcial apenas se tiverem o mesmo período (evita colidir "Provas 2º Período" com "Provas")
+  for (var j = 0; j < sheets.length; j++) {
+    var cur2 = sheets[j].getName().trim().toLowerCase();
+    var curPeriod = extractPeriodTag(cur2);
+    if (curPeriod !== targetPeriod) continue;
+    if (cur2.indexOf(clean) !== -1 || clean.indexOf(cur2) !== -1) {
+      return sheets[j];
     }
   }
   return null;
 }
 
-function initDefaultSheet(ss, name) {
+function initDefaultSheet(ss, name, customHeaders) {
   var sheet = ss.insertSheet(name);
+  var evalCbHeader = ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Nível', 'Observações'];
+  var evalSecHeader = ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'];
+  var provasHeader = ['Ordem', 'Nome Aluno', 'Naipe', 'Orquestra', 'Afinação', 'Precisão Rítmica', 'Tempo', 'Articulação', 'Dinâmicas', 'Fraseado', 'Timbre', 'Classificação final'];
   var headers = {
     'Académica': ['Nome', 'Chefes de Naipe', 'Grau', 'Naipe', 'Ativo'],
     'Juvenil': ['Nome', 'Chefes de Naipe', 'Grau', 'Naipe', 'Ativo'],
@@ -168,16 +195,24 @@ function initDefaultSheet(ss, name) {
     'Chefes de Naipe': ['Nome', 'Chefes de Naipe', 'Grau', 'Naipe', 'Ativo'],
     'Repertório': ['Título', 'Compositor', 'Dificuldade', 'Duração', 'Estado', 'Notas', 'Orquestra'],
     'Avaliações': ['Nome Aluno', 'Naipe', 'Critério', 'Pontuação', 'Data', 'Observações'],
-    'Avaliações CB': ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Nível', 'Observações'],
-    'Avaliações Secundário': ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'],
+    'Avaliações CB': evalCbHeader,
+    'Avaliações CB 2º Período': evalCbHeader,
+    'Avaliações CB 3º Período': evalCbHeader,
+    'Avaliações Secundário': evalSecHeader,
+    'Avaliações Secundário 2º Período': evalSecHeader,
+    'Avaliações Secundário 3º Período': evalSecHeader,
     'Critérios': ['Nome do Critério', 'Descrição', 'Peso'],
     'PlanosPalco': ['PlanosPalco_JSON'],
     'Concertos': ['Orquestra', 'Data', 'Hora Ensaio Geral', 'Hora Concerto', 'Local', 'Programa', 'Notas'],
-    'Provas': ['Ordem', 'Nome Aluno', 'Naipe', 'Orquestra', 'Afinação', 'Precisão Rítmica', 'Tempo', 'Articulação', 'Dinâmicas', 'Fraseado', 'Timbre', 'Classificação final'],
+    'Provas': provasHeader,
+    'Provas 2º Período': provasHeader,
+    'Provas 3º Período': provasHeader,
     'Planos de Aula': ['ID Plano', 'Orquestra', 'Data', 'Hora', 'Obra', 'Minuto', 'Atividade', 'Notas'],
     'Planos Semanais': ['ID Plano Semanal', 'Orquestra', 'Ano Letivo', 'Semana Inicio', 'Semana Fim', 'Titulo', 'Dia Semana', 'Data Ensaio', 'Horario', 'Local', 'Naipes', 'Obras', 'Observacoes Dia', 'Avisos Gerais', 'Notas Rodape']
   };
-  if (headers[name]) {
+  if (customHeaders && customHeaders.length > 0) {
+    sheet.appendRow(customHeaders);
+  } else if (headers[name]) {
     sheet.appendRow(headers[name]);
   }
   return sheet;
@@ -436,10 +471,28 @@ export const INITIAL_LOCAL_DATA: Record<string, string[][]> = {
   'Avaliações CB': [
     ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Nível', 'Observações'],
   ],
+  'Avaliações CB 2º Período': [
+    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Nível', 'Observações'],
+  ],
+  'Avaliações CB 3º Período': [
+    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Nível', 'Observações'],
+  ],
   'Avaliações Secundário': [
     ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'],
   ],
+  'Avaliações Secundário 2º Período': [
+    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'],
+  ],
+  'Avaliações Secundário 3º Período': [
+    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'],
+  ],
   Provas: [
+    ['Ordem', 'Nome Aluno', 'Naipe', 'Orquestra', 'Afinação', 'Precisão Rítmica', 'Tempo', 'Articulação', 'Dinâmicas', 'Fraseado', 'Timbre', 'Classificação final'],
+  ],
+  'Provas 2º Período': [
+    ['Ordem', 'Nome Aluno', 'Naipe', 'Orquestra', 'Afinação', 'Precisão Rítmica', 'Tempo', 'Articulação', 'Dinâmicas', 'Fraseado', 'Timbre', 'Classificação final'],
+  ],
+  'Provas 3º Período': [
     ['Ordem', 'Nome Aluno', 'Naipe', 'Orquestra', 'Afinação', 'Precisão Rítmica', 'Tempo', 'Articulação', 'Dinâmicas', 'Fraseado', 'Timbre', 'Classificação final'],
   ],
   PlanosPalco: [
@@ -924,6 +977,12 @@ export async function getSpreadsheetMeta(spreadsheetId: string): Promise<{
     { properties: { sheetId: 13, title: 'Avaliações Secundário' } },
     { properties: { sheetId: 14, title: 'Planos de Aula' } },
     { properties: { sheetId: 15, title: 'Planos Semanais' } },
+    { properties: { sheetId: 16, title: 'Avaliações CB 2º Período' } },
+    { properties: { sheetId: 17, title: 'Avaliações CB 3º Período' } },
+    { properties: { sheetId: 18, title: 'Avaliações Secundário 2º Período' } },
+    { properties: { sheetId: 19, title: 'Avaliações Secundário 3º Período' } },
+    { properties: { sheetId: 20, title: 'Provas 2º Período' } },
+    { properties: { sheetId: 21, title: 'Provas 3º Período' } },
   ];
 
   if (isAppsScript(spreadsheetId)) {
@@ -972,11 +1031,24 @@ export async function ensureSheetExists(
   tabName: string,
   initialHeader?: string[]
 ): Promise<void> {
-  if (isAppsScript(spreadsheetId) || isLocalId(spreadsheetId)) return;
+  if (isLocalId(spreadsheetId)) return;
 
   const sheetList = sheets || [];
-  const exists = sheetList.some((s) => s.properties.title === tabName);
+  const exists = sheetList.some((s) => s.properties.title.trim().toLowerCase() === tabName.trim().toLowerCase());
   if (exists) return;
+
+  if (isAppsScript(spreadsheetId)) {
+    try {
+      await callAppsScriptPost(spreadsheetId, {
+        action: 'ensureSheet',
+        sheet: tabName,
+        headers: initialHeader,
+      });
+    } catch {
+      // Ignora erro caso o script ainda não suporte ensureSheet
+    }
+    return;
+  }
 
   const url = `${BASE_URL}/${spreadsheetId}:batchUpdate`;
   const res = await fetch(url, {

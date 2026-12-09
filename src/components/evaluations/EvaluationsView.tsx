@@ -15,9 +15,11 @@ import {
   Plus,
   Keyboard,
   GraduationCap,
+  Calendar,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import type { Evaluation, Student, Criteria } from '../../types';
+import type { Evaluation, Student, Criteria, Periodo } from '../../types';
+import { PERIODOS } from '../../types';
 import { groupByStudent, groupByCriteria, calcAverage, exportEvaluationsToCSV } from '../../utils/csvExport';
 import {
   generateObservationText,
@@ -42,9 +44,10 @@ interface EvaluationsViewProps {
     student: Student,
     level: number,
     obs: string,
-    rowIndex?: number
+    rowIndex?: number,
+    periodo?: Periodo
   ) => Promise<void>;
-  onSaveAll?: (evals: Evaluation[], allStudents?: Student[]) => Promise<void>;
+  onSaveAll?: (evals: Evaluation[], allStudents?: Student[], periodo?: Periodo) => Promise<void>;
   onSaveLevelTemplates?: (newTemplates: Record<number, string>) => void;
   onAdd: (ev: Omit<Evaluation, 'id' | 'rowIndex'>) => void;
   onDelete: (ev: Evaluation) => void;
@@ -101,6 +104,9 @@ export default function EvaluationsView({
   const [activeTab, setActiveTab] = useState<'pauta' | 'byStudent' | 'byCriteria'>('pauta');
   const [expandedStudent, setExpandedStudent] = useState<string | null>(null);
 
+  // Período Letivo (1º, 2º, 3º Período)
+  const [selectedPeriodo, setSelectedPeriodo] = useState<Periodo>(1);
+
   // Filtros: 'todas' | 'cb' | 'secundario' | nome da orquestra
   const [selectedOrchestra, setSelectedOrchestra] = useState<string>('todas');
   const [search, setSearch] = useState('');
@@ -132,12 +138,30 @@ export default function EvaluationsView({
   const inputRefs = useRef<Record<number, HTMLInputElement | null>>({});
   const saveTimeoutsRef = useRef<Record<string, any>>({});
 
-  // Sincroniza evalMap inicial com as avaliações recebidas
+  // Avaliações filtradas pelo período selecionado
+  const periodEvaluations = useMemo(
+    () => evaluations.filter((ev) => (ev.periodo || 1) === selectedPeriodo),
+    [evaluations, selectedPeriodo]
+  );
+
+  // Contagem de alunos avaliados por período (para badges no seletor)
+  const periodCounts = useMemo(() => {
+    const counts: Record<Periodo, number> = { 1: 0, 2: 0, 3: 0 };
+    evaluations.forEach((ev) => {
+      const p: Periodo = ev.periodo || 1;
+      if (ev.pontuacao && ev.pontuacao > 0) {
+        counts[p] = (counts[p] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [evaluations]);
+
+  // Sincroniza evalMap inicial com as avaliações do período selecionado
   useEffect(() => {
     const map: Record<string, Evaluation> = {};
     const sMap: Record<string, string> = {};
 
-    evaluations.forEach((ev) => {
+    periodEvaluations.forEach((ev) => {
       if ((ev.pontuacao && ev.pontuacao > 0) || (ev.observacoes && ev.observacoes.trim().length > 0)) {
         const key = studentKey(ev.nomeAluno, ev.orquestra);
         map[key] = ev;
@@ -155,7 +179,7 @@ export default function EvaluationsView({
 
     setEvalMap(map);
     setScore20Inputs(sMap);
-  }, [evaluations]);
+  }, [periodEvaluations]);
 
   // Orquestras musicais disponíveis
   const availableOrchestras = useMemo(() => {
@@ -253,8 +277,9 @@ export default function EvaluationsView({
     const generatedObs = generateObservationText(templates[level], student, level);
 
     const updated: Evaluation = {
-      id: existing?.id || `eval-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
+      id: existing?.id || `eval-p${selectedPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
       rowIndex: existing?.rowIndex ?? -1,
+      periodo: selectedPeriodo,
       ordem: student.numero || existing?.ordem || '',
       nomeAluno: student.nome,
       grau: student.grau || existing?.grau || '',
@@ -277,7 +302,7 @@ export default function EvaluationsView({
     }
 
     if (onSaveSingleEvaluation) {
-      onSaveSingleEvaluation(student, level, generatedObs, existing?.rowIndex).catch((e) => {
+      onSaveSingleEvaluation(student, level, generatedObs, existing?.rowIndex, selectedPeriodo).catch((e) => {
         console.error('Erro ao gravar no Google Sheets:', e);
       });
     } else if (onUpdateEvaluation) {
@@ -289,10 +314,12 @@ export default function EvaluationsView({
   const handleObservationChange = (student: Student, text: string) => {
     const key = studentKey(student.nome, student.orquestra);
     const existing = evalMap[key] || evalMap[studentKey(student.nome, '')];
+    const targetPeriodo = selectedPeriodo;
 
     const updated: Evaluation = {
-      id: existing?.id || `eval-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
+      id: existing?.id || `eval-p${targetPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
       rowIndex: existing?.rowIndex ?? -1,
+      periodo: targetPeriodo,
       ordem: student.numero || existing?.ordem || '',
       nomeAluno: student.nome,
       grau: student.grau || existing?.grau || '',
@@ -314,7 +341,7 @@ export default function EvaluationsView({
         clearTimeout(saveTimeoutsRef.current[key]);
       }
       saveTimeoutsRef.current[key] = setTimeout(() => {
-        onSaveSingleEvaluation(student, existing?.pontuacao || 0, text, existing?.rowIndex).catch((e) => {
+        onSaveSingleEvaluation(student, existing?.pontuacao || 0, text, existing?.rowIndex, targetPeriodo).catch((e) => {
           console.error('Erro no auto-save:', e);
         });
       }, 700);
@@ -331,7 +358,7 @@ export default function EvaluationsView({
         clearTimeout(saveTimeoutsRef.current[key]);
         delete saveTimeoutsRef.current[key];
       }
-      onSaveSingleEvaluation(student, ev.pontuacao, ev.observacoes, ev.rowIndex).catch((e) => {
+      onSaveSingleEvaluation(student, ev.pontuacao, ev.observacoes, ev.rowIndex, selectedPeriodo).catch((e) => {
         console.error('Erro no blur save:', e);
       });
     }
@@ -370,8 +397,9 @@ export default function EvaluationsView({
 
         if (keepObs) {
           const updated: Evaluation = {
-            id: existing?.id || `eval-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
+            id: existing?.id || `eval-p${selectedPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
             rowIndex: existing?.rowIndex ?? -1,
+            periodo: selectedPeriodo,
             ordem: student.numero || existing?.ordem || '',
             nomeAluno: student.nome,
             grau: student.grau || existing?.grau || '',
@@ -397,7 +425,7 @@ export default function EvaluationsView({
         }
 
         if (onSaveSingleEvaluation) {
-          onSaveSingleEvaluation(student, 0, keepObs, existing?.rowIndex).catch((e) => {
+          onSaveSingleEvaluation(student, 0, keepObs, existing?.rowIndex, selectedPeriodo).catch((e) => {
             console.error('Erro ao limpar nota 0-20:', e);
           });
         }
@@ -408,8 +436,9 @@ export default function EvaluationsView({
       if (!isNaN(num) && num >= 0 && num <= 20) {
         const rounded = Math.round(num * 10) / 10;
         const updated: Evaluation = {
-          id: existing?.id || `eval-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
+          id: existing?.id || `eval-p${selectedPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
           rowIndex: existing?.rowIndex ?? -1,
+          periodo: selectedPeriodo,
           ordem: student.numero || existing?.ordem || '',
           nomeAluno: student.nome,
           grau: student.grau || existing?.grau || '',
@@ -428,7 +457,7 @@ export default function EvaluationsView({
         }));
 
         if (onSaveSingleEvaluation) {
-          onSaveSingleEvaluation(student, rounded, keepObs, existing?.rowIndex).catch((e) => {
+          onSaveSingleEvaluation(student, rounded, keepObs, existing?.rowIndex, selectedPeriodo).catch((e) => {
             console.error('Erro ao gravar nota 0-20:', e);
           });
         }
@@ -436,7 +465,7 @@ export default function EvaluationsView({
         toast.error('A classificação deve ser entre 0 e 20 valores.');
       }
     },
-    [evalMap, onSaveSingleEvaluation, score20Inputs]
+    [evalMap, onSaveSingleEvaluation, score20Inputs, selectedPeriodo]
   );
 
   // Digitação contínua com suporte a teclado numérico e auto-save debounced
@@ -501,9 +530,11 @@ export default function EvaluationsView({
       const existing = evalMap[key] || evalMap[keyNameOnly];
       const isCB = isCbOrchestra(student.orquestra);
       const keepObs = isCB ? (existing?.observacoes || '') : '';
+      const targetPeriodo = selectedPeriodo;
       const updated: Evaluation = {
-        id: existing?.id || `eval-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
+        id: existing?.id || `eval-p${targetPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
         rowIndex: existing?.rowIndex ?? -1,
+        periodo: targetPeriodo,
         ordem: student.numero || existing?.ordem || '',
         nomeAluno: student.nome,
         grau: student.grau || existing?.grau || '',
@@ -523,7 +554,7 @@ export default function EvaluationsView({
 
       saveTimeoutsRef.current[key] = setTimeout(() => {
         if (onSaveSingleEvaluation) {
-          onSaveSingleEvaluation(student, rounded, keepObs, existing?.rowIndex).catch((e) => {
+          onSaveSingleEvaluation(student, rounded, keepObs, existing?.rowIndex, targetPeriodo).catch((e) => {
             console.error('Erro no auto-save 0-20:', e);
           });
         }
@@ -595,18 +626,18 @@ export default function EvaluationsView({
     setHasUnsavedChanges(true);
 
     if (onSaveSingleEvaluation) {
-      onSaveSingleEvaluation(student, 0, '', existing?.rowIndex).catch((e) => {
+      onSaveSingleEvaluation(student, 0, '', existing?.rowIndex, selectedPeriodo).catch((e) => {
         console.error('Erro ao limpar avaliação no Sheets:', e);
       });
     } else if (existing && onDelete) {
       onDelete(existing);
     }
     toast.success(
-      `Classificação de ${student.nome} limpa. Aluno mantido na base de dados.`
+      `Classificação de ${student.nome} (${selectedPeriodo}º Período) limpa. Aluno mantido na base de dados.`
     );
   };
 
-  // Guardar todas as avaliações no Google Sheets sincronizando ambas as abas
+  // Guardar todas as avaliações do período no Google Sheets sincronizando ambas as abas
   const handleSaveToSheets = async () => {
     if (!onSaveAll) return;
     setIsSaving(true);
@@ -614,7 +645,7 @@ export default function EvaluationsView({
       const evalsList = Object.values(evalMap).filter(
         (ev) => (ev.pontuacao && ev.pontuacao > 0) || (ev.observacoes && ev.observacoes.trim().length > 0)
       );
-      await onSaveAll(evalsList, students);
+      await onSaveAll(evalsList, students, selectedPeriodo);
       setHasUnsavedChanges(false);
     } finally {
       setIsSaving(false);
@@ -683,12 +714,62 @@ export default function EvaluationsView({
     };
   }, [orchestraStudents, evalMap]);
 
-  // Listas agrupadas para as outras abas
-  const byStudent = groupByStudent(evaluations);
-  const byCriteria = groupByCriteria(evaluations);
+  // Listas agrupadas para as outras abas (do período selecionado)
+  const byStudent = groupByStudent(periodEvaluations);
+  const byCriteria = groupByCriteria(periodEvaluations);
 
   return (
     <div className="p-4 sm:p-6 space-y-5">
+      {/* Seletor de Período Letivo (1º, 2º, 3º Período) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-gray-800 p-3 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-xl bg-orchestra-gold/15 text-orchestra-gold flex items-center justify-center flex-shrink-0">
+            <Calendar size={17} />
+          </div>
+          <div>
+            <p className="text-xs font-bold text-gray-900 dark:text-white leading-tight">
+              Período Letivo
+            </p>
+            <p className="text-[11px] text-gray-500 dark:text-gray-400">
+              Cada período tem as suas próprias abas no Google Sheets
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-900/60 p-1 rounded-xl">
+          {PERIODOS.map((per) => {
+            const isActive = selectedPeriodo === per.value;
+            const count = periodCounts[per.value] || 0;
+            return (
+              <button
+                key={per.value}
+                type="button"
+                onClick={() => {
+                  setSelectedPeriodo(per.value);
+                  setHasUnsavedChanges(false);
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                  isActive
+                    ? 'bg-orchestra-gold text-orchestra-navy shadow-sm'
+                    : 'text-gray-600 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-gray-800'
+                }`}
+              >
+                <span>{per.label}</span>
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                    isActive
+                      ? 'bg-orchestra-navy/15 text-orchestra-navy'
+                      : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Barra de Topo: Abas de Visualização & Ações Globais */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-1 bg-gray-100 dark:bg-gray-800 p-1 rounded-xl">
@@ -759,9 +840,12 @@ export default function EvaluationsView({
           <button
             onClick={() => {
               const currentList = Object.values(evalMap);
-              exportEvaluationsToCSV(currentList.length > 0 ? currentList : evaluations);
+              exportEvaluationsToCSV(
+                currentList.length > 0 ? currentList : periodEvaluations,
+                `avaliacoes_${selectedPeriodo}_periodo.csv`
+              );
             }}
-            disabled={evaluations.length === 0 && Object.keys(evalMap).length === 0}
+            disabled={periodEvaluations.length === 0 && Object.keys(evalMap).length === 0}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl transition-all disabled:opacity-40"
           >
             <Download size={14} />
@@ -1465,7 +1549,7 @@ export default function EvaluationsView({
         <EvaluationForm
           students={students}
           criteria={criteria}
-          onSave={onAdd}
+          onSave={(ev) => onAdd({ ...ev, periodo: selectedPeriodo })}
           onClose={() => setShowAddForm(false)}
         />
       )}

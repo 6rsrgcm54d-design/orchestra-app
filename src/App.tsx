@@ -403,9 +403,11 @@ function MainApp() {
         await Promise.all([loadLessonPlans(), loadWeeklyPlans()]);
         break;
       case 'evaluations':
+        await ensureEvalsHeaders();
         await loadEvals();
         break;
       case 'provas':
+        await ensureProvasHeaders();
         await loadProvas();
         break;
       case 'stagePlan':
@@ -530,7 +532,7 @@ function MainApp() {
             isLoading={evalsLoading}
             onUpdateEvaluation={updateEvaluation}
             onSaveSingleEvaluation={saveSingleEvaluation}
-            onSaveAll={(evals, allStudents) => saveAllEvaluations(evals, allStudents || students)}
+            onSaveAll={(evals, allStudents, periodo) => saveAllEvaluations(evals, allStudents || students, periodo)}
             onSaveLevelTemplates={saveLevelTemplates}
             onAdd={addEvaluation}
             onDelete={removeEvaluation}
@@ -544,7 +546,7 @@ function MainApp() {
             orchestras={musicalOrchestras}
             isLoading={provasLoading}
             onSaveSingleProva={saveSingleProva}
-            onSaveAll={(pList, allS) => saveAllProvas(pList, allS || students)}
+            onSaveAll={(pList, allS, periodo) => saveAllProvas(pList, allS || students, periodo)}
           />
         );
       case 'stagePlan':

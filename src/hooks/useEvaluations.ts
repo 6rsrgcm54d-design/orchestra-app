@@ -2,7 +2,7 @@ import { useState, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import { readRange, appendRows, updateRange, ensureSheetExists, isAppsScript, isLocalId, INITIAL_LOCAL_DATA } from '../api/sheetsApi';
 import { useSheets } from '../context/SheetsContext';
-import type { Evaluation, Criteria, Student, SheetsMeta, SheetItem } from '../types';
+import type { Evaluation, Criteria, Student, SheetsMeta, SheetItem, Periodo } from '../types';
 import { safeStorage } from '../utils/storage';
 import {
   getStoredLevelTemplates,
@@ -96,17 +96,47 @@ export function uses20Scale(studentOrch?: string, studentGrau?: string): boolean
   return false;
 }
 
+export function extractPeriodFromTabTitle(title: string): Periodo | null {
+  const norm = title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (/(?:^|[\s\-_(])2\s*[º°]?\s*(?:p(?:eriodo)?\b)/i.test(norm) || /(?:^|[\s\-_(])2[º°](?:$|[\s\-_)])/i.test(norm)) return 2;
+  if (/(?:^|[\s\-_(])3\s*[º°]?\s*(?:p(?:eriodo)?\b)/i.test(norm) || /(?:^|[\s\-_(])3[º°](?:$|[\s\-_)])/i.test(norm)) return 3;
+  if (/(?:^|[\s\-_(])1\s*[º°]?\s*(?:p(?:eriodo)?\b)/i.test(norm) || /(?:^|[\s\-_(])1[º°](?:$|[\s\-_)])/i.test(norm)) return 1;
+  return null;
+}
+
+export function getDefaultEvalTabNames(periodo: Periodo = 1): EvalTabsInfo {
+  if (periodo === 2) {
+    return {
+      cbTab: 'Avaliações CB 2º Período',
+      secundarioTab: 'Avaliações Secundário 2º Período',
+    };
+  }
+  if (periodo === 3) {
+    return {
+      cbTab: 'Avaliações CB 3º Período',
+      secundarioTab: 'Avaliações Secundário 3º Período',
+    };
+  }
+  return { cbTab: DEFAULT_CB_TAB, secundarioTab: DEFAULT_SEC_TAB };
+}
+
 export interface EvalTabsInfo {
   cbTab: string;
   secundarioTab: string;
 }
 
-export function getEvalTabs(sheetsMeta?: SheetsMeta | null): EvalTabsInfo {
+export function getEvalTabs(sheetsMeta?: SheetsMeta | null, periodo: Periodo = 1): EvalTabsInfo {
+  const defaults = getDefaultEvalTabNames(periodo);
   if (!sheetsMeta?.sheets?.length) {
-    return { cbTab: DEFAULT_CB_TAB, secundarioTab: DEFAULT_SEC_TAB };
+    return defaults;
   }
 
-  const titles = sheetsMeta.sheets.map((s: SheetItem) => s.properties.title);
+  const allTitles = sheetsMeta.sheets.map((s: SheetItem) => s.properties.title);
+  const titles = allTitles.filter((t) => {
+    const p = extractPeriodFromTabTitle(t);
+    if (periodo === 1) return p === null || p === 1;
+    return p === periodo;
+  });
 
   // 1. Procurar aba CB (Básico)
   const cbTab =
@@ -121,11 +151,13 @@ export function getEvalTabs(sheetsMeta?: SheetsMeta | null): EvalTabsInfo {
       const norm = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       return norm === 'cb' || norm === 'basico' || norm.includes('avaliacoes cb') || norm.includes('avaliacoe cb');
     }) ||
-    titles.find((t) => {
-      const norm = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      return norm === 'avaliacoes' || norm === 'avaliacao';
-    }) ||
-    DEFAULT_CB_TAB;
+    (periodo === 1
+      ? titles.find((t) => {
+          const norm = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          return norm === 'avaliacoes' || norm === 'avaliacao';
+        })
+      : undefined) ||
+    defaults.cbTab;
 
   // 2. Procurar aba Secundário / CP / 0-20
   let secTab = titles.find((t) => {
@@ -146,7 +178,7 @@ export function getEvalTabs(sheetsMeta?: SheetsMeta | null): EvalTabsInfo {
     secTab = titles.find((t) => {
       if (t === cbTab) return false;
       const norm = t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      if (/aluno|lista|repert|ensaio|concerto|plano|chef|geral|criterio/i.test(norm)) return false;
+      if (/aluno|lista|repert|ensaio|concerto|plano|chef|geral|criterio|prova/i.test(norm)) return false;
       return (
         norm.includes('secund') ||
         norm.includes('cp') ||
@@ -166,18 +198,22 @@ export function getEvalTabs(sheetsMeta?: SheetsMeta | null): EvalTabsInfo {
   }
 
   if (!secTab) {
-    secTab = DEFAULT_SEC_TAB;
+    secTab = defaults.secundarioTab;
   }
 
   return { cbTab, secundarioTab: secTab };
 }
 
-export function getEvalTabName(sheetsMeta?: SheetsMeta | null): string {
-  return getEvalTabs(sheetsMeta).cbTab;
+export function getEvalTabName(sheetsMeta?: SheetsMeta | null, periodo: Periodo = 1): string {
+  return getEvalTabs(sheetsMeta, periodo).cbTab;
 }
 
-export function getTargetEvalTab(orquestra: string | undefined, sheetsMeta?: SheetsMeta | null): string {
-  const tabs = getEvalTabs(sheetsMeta);
+export function getTargetEvalTab(
+  orquestra: string | undefined,
+  sheetsMeta?: SheetsMeta | null,
+  periodo: Periodo = 1
+): string {
+  const tabs = getEvalTabs(sheetsMeta, periodo);
   return isCbOrchestra(orquestra) ? tabs.cbTab : tabs.secundarioTab;
 }
 
@@ -252,7 +288,7 @@ function deduceScore(obs: string): number {
   return 0;
 }
 
-function rowToEvaluation(row: string[], rowIndex: number, mapping: HeaderMapping): Evaluation {
+function rowToEvaluation(row: string[], rowIndex: number, mapping: HeaderMapping, periodo: Periodo = 1): Evaluation {
   const nomeAluno = mapping.colNome !== -1 ? (row[mapping.colNome] ?? '').trim() : '';
   const ordem = mapping.colOrdem !== -1 ? (row[mapping.colOrdem] ?? '').trim() : '';
   const grau = mapping.colGrau !== -1 ? (row[mapping.colGrau] ?? '').trim() : '';
@@ -278,8 +314,9 @@ function rowToEvaluation(row: string[], rowIndex: number, mapping: HeaderMapping
   }
 
   return {
-    id: `eval-${rowIndex}-${nomeAluno.toLowerCase().replace(/\s+/g, '-') || rowIndex}`,
+    id: `eval-p${periodo}-${rowIndex}-${nomeAluno.toLowerCase().replace(/\s+/g, '-') || rowIndex}`,
     rowIndex,
+    periodo,
     ordem,
     nomeAluno,
     grau,
@@ -311,7 +348,9 @@ function getInitialEvaluations(): Evaluation[] {
   if (saved !== null) {
     try {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        return parsed.map((ev: Evaluation) => ({ ...ev, periodo: ev.periodo || 1 }));
+      }
     } catch {}
   }
   return [];
@@ -344,38 +383,47 @@ export function useEvaluations() {
 
   const evalTabs = getEvalTabs(sheetsMeta);
 
-  // Garante que ambas as abas existem no Google Sheets
-  const ensureTabsExist = useCallback(async (): Promise<EvalTabsInfo> => {
-    const tabs = getEvalTabs(sheetsMeta);
-    if (!config || isAppsScript(config.spreadsheetId) || isLocalId(config.spreadsheetId)) {
-      return tabs;
-    }
-    if (sheetsMeta) {
-      const titles = sheetsMeta.sheets.map((s) => s.properties.title.toLowerCase());
-      let created = false;
-      if (!titles.includes(tabs.cbTab.toLowerCase())) {
-        try {
-          await ensureSheetExists(config.spreadsheetId, sheetsMeta.sheets, tabs.cbTab);
-          created = true;
-        } catch {}
+  // Garante que as abas de avaliação (para um período ou todos os 3 períodos) existem no Google Sheets
+  const ensureTabsExist = useCallback(
+    async (periodo?: Periodo): Promise<EvalTabsInfo> => {
+      const targetPeriodo = periodo || 1;
+      const targetTabs = getEvalTabs(sheetsMeta, targetPeriodo);
+      if (!config || isLocalId(config.spreadsheetId)) {
+        return targetTabs;
       }
-      if (!titles.includes(tabs.secundarioTab.toLowerCase())) {
-        try {
-          await ensureSheetExists(config.spreadsheetId, sheetsMeta.sheets, tabs.secundarioTab);
-          created = true;
-        } catch {}
+      const periodosToCheck: Periodo[] = periodo ? [periodo] : [1, 2, 3];
+      const existingTitles = (sheetsMeta?.sheets || []).map((s) => s.properties.title.trim().toLowerCase());
+      let created = false;
+      for (const p of periodosToCheck) {
+        const t = getEvalTabs(sheetsMeta, p);
+        if (!existingTitles.includes(t.cbTab.trim().toLowerCase())) {
+          try {
+            await ensureSheetExists(config.spreadsheetId, sheetsMeta?.sheets, t.cbTab, USER_EVAL_HEADER_CB);
+            created = true;
+          } catch {}
+        }
+        if (!existingTitles.includes(t.secundarioTab.trim().toLowerCase())) {
+          try {
+            await ensureSheetExists(config.spreadsheetId, sheetsMeta?.sheets, t.secundarioTab, USER_EVAL_HEADER_SEC);
+            created = true;
+          } catch {}
+        }
       }
       if (created) {
         await refreshMeta();
       }
-    }
-    return tabs;
-  }, [config, sheetsMeta, refreshMeta]);
+      return targetTabs;
+    },
+    [config, sheetsMeta, refreshMeta]
+  );
 
-  const ensureTabExists = useCallback(async (): Promise<string> => {
-    const tabs = await ensureTabsExist();
-    return tabs.cbTab;
-  }, [ensureTabsExist]);
+  const ensureTabExists = useCallback(
+    async (periodo: Periodo = 1): Promise<string> => {
+      const tabs = await ensureTabsExist(periodo);
+      return tabs.cbTab;
+    },
+    [ensureTabsExist]
+  );
 
   // Guarda novos modelos de observação (1 a 5)
   // Guarda novos modelos de observação (1 a 5) no Google Sheets (aba Critérios)
@@ -477,62 +525,75 @@ export function useEvaluations() {
     if (!config) return;
     setIsLoading(true);
     try {
-      const tabs = getEvalTabs(sheetsMeta);
       const allLoaded: Evaluation[] = [];
+      const metaTitles = (sheetsMeta?.sheets || []).map((s) => s.properties.title.trim().toLowerCase());
+      const hasMetaList = metaTitles.length > 0;
+      const isScript = isAppsScript(config.spreadsheetId);
 
-      // 1. Carrega Avaliações CB (Académica e Juvenil)
-      try {
-        const rowsCb = await readRange(config.spreadsheetId, formatSheetRange(tabs.cbTab, 'A:G'));
-        if (rowsCb && rowsCb.length > 0) {
-          const mappingCb = parseHeader(rowsCb[0]);
-          setDetectedHeader(rowsCb[0]);
-          rowsCb.slice(1).forEach((row, i) => {
-            const ev = rowToEvaluation(row, i + 2, mappingCb);
-            if (ev.pontuacao > 0 || (ev.observacoes && ev.observacoes.trim().length > 0)) {
-              allLoaded.push(ev);
-            }
-          });
-        }
-      } catch {
-        // Se a aba CB com esse nome não existir, tenta 'Avaliações' como fallback
-        if (tabs.cbTab !== 'Avaliações') {
+      const periodos: Periodo[] = [1, 2, 3];
+      for (const p of periodos) {
+        const tabs = getEvalTabs(sheetsMeta, p);
+        const cbExists = !hasMetaList || metaTitles.includes(tabs.cbTab.trim().toLowerCase());
+        const secExists = !hasMetaList || metaTitles.includes(tabs.secundarioTab.trim().toLowerCase());
+
+        // 1. Carrega Avaliações CB (Académica e Juvenil)
+        if (p === 1 || !isScript || cbExists) {
           try {
-            const rowsFb = await readRange(config.spreadsheetId, formatSheetRange('Avaliações', 'A:G'));
-            if (rowsFb && rowsFb.length > 0) {
-              const mappingFb = parseHeader(rowsFb[0]);
-              rowsFb.slice(1).forEach((row, i) => {
-                const ev = rowToEvaluation(row, i + 2, mappingFb);
+            const rowsCb = await readRange(config.spreadsheetId, formatSheetRange(tabs.cbTab, 'A:G'));
+            if (rowsCb && rowsCb.length > 0) {
+              const mappingCb = parseHeader(rowsCb[0]);
+              if (p === 1) setDetectedHeader(rowsCb[0]);
+              rowsCb.slice(1).forEach((row, i) => {
+                const ev = rowToEvaluation(row, i + 2, mappingCb, p);
                 if (ev.pontuacao > 0 || (ev.observacoes && ev.observacoes.trim().length > 0)) {
                   allLoaded.push(ev);
                 }
               });
             }
-          } catch {}
-        }
-      }
-
-      // 2. Carrega Avaliações Secundário (Artave e 10º ano - 0 a 20 valores)
-      try {
-        const rowsSec = await readRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, 'A:G'));
-        if (rowsSec && rowsSec.length > 0) {
-          const mappingSec = parseHeader(rowsSec[0]);
-          rowsSec.slice(1).forEach((row, i) => {
-            const ev = rowToEvaluation(row, i + 2, mappingSec);
-            if (ev.pontuacao > 0 || (ev.observacoes && ev.observacoes.trim().length > 0)) {
-              allLoaded.push(ev);
+          } catch {
+            // Se a aba CB do 1º período com esse nome não existir, tenta 'Avaliações' como fallback
+            if (p === 1 && tabs.cbTab !== 'Avaliações') {
+              try {
+                const rowsFb = await readRange(config.spreadsheetId, formatSheetRange('Avaliações', 'A:G'));
+                if (rowsFb && rowsFb.length > 0) {
+                  const mappingFb = parseHeader(rowsFb[0]);
+                  rowsFb.slice(1).forEach((row, i) => {
+                    const ev = rowToEvaluation(row, i + 2, mappingFb, 1);
+                    if (ev.pontuacao > 0 || (ev.observacoes && ev.observacoes.trim().length > 0)) {
+                      allLoaded.push(ev);
+                    }
+                  });
+                }
+              } catch {}
             }
-          });
+          }
         }
-      } catch {
-        // Ignora se aba secundário ainda não existir
+
+        // 2. Carrega Avaliações Secundário (Artave e 10º ano - 0 a 20 valores)
+        if (p === 1 || !isScript || secExists) {
+          try {
+            const rowsSec = await readRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, 'A:G'));
+            if (rowsSec && rowsSec.length > 0) {
+              const mappingSec = parseHeader(rowsSec[0]);
+              rowsSec.slice(1).forEach((row, i) => {
+                const ev = rowToEvaluation(row, i + 2, mappingSec, p);
+                if (ev.pontuacao > 0 || (ev.observacoes && ev.observacoes.trim().length > 0)) {
+                  allLoaded.push(ev);
+                }
+              });
+            }
+          } catch {
+            // Ignora se aba secundário ainda não existir
+          }
+        }
       }
 
-      // Deduplicação: evita que registos duplicados entre abas distintas conflituem
+      // Deduplicação por período + aluno + orquestra
       const dedupMap = new Map<string, Evaluation>();
       allLoaded.forEach((ev) => {
         const normName = cleanStudentName(ev.nomeAluno);
         const normOrch = normalizeOrchestra(ev.orquestra).toLowerCase();
-        const key = `${normName}|${normOrch}`;
+        const key = `${ev.periodo || 1}|${normName}|${normOrch}`;
         if (!dedupMap.has(key)) {
           dedupMap.set(key, ev);
         } else {
@@ -556,36 +617,39 @@ export function useEvaluations() {
 
   // Atualização local imediata
   const updateEvaluation = useCallback((updated: Evaluation) => {
+    const targetPeriodo = updated.periodo || 1;
     setEvaluations((prev) => {
       const idx = prev.findIndex(
         (e) =>
-          e.id === updated.id ||
-          (e.nomeAluno.toLowerCase().trim() === updated.nomeAluno.toLowerCase().trim() &&
-            (!e.orquestra || !updated.orquestra || e.orquestra.trim().toLowerCase() === updated.orquestra.trim().toLowerCase()))
+          (e.periodo || 1) === targetPeriodo &&
+          (e.id === updated.id ||
+            (e.nomeAluno.toLowerCase().trim() === updated.nomeAluno.toLowerCase().trim() &&
+              (!e.orquestra || !updated.orquestra || e.orquestra.trim().toLowerCase() === updated.orquestra.trim().toLowerCase())))
       );
       let next: Evaluation[];
       if (idx >= 0) {
         next = [...prev];
-        next[idx] = { ...next[idx], ...updated };
+        next[idx] = { ...next[idx], ...updated, periodo: targetPeriodo };
       } else {
-        next = [...prev, updated];
+        next = [...prev, { ...updated, periodo: targetPeriodo }];
       }
       safeStorage.setItem(CACHE_EVALS_KEY, JSON.stringify(next));
       return next;
     });
   }, []);
 
-  // Gravação EM TEMPO REAL de um aluno no Google Sheets
+  // Gravação EM TEMPO REAL de um aluno no Google Sheets (no período selecionado)
   const saveSingleEvaluation = useCallback(
     async (
       student: { numero?: string; nome: string; grau?: string; naipe?: string; orquestra?: string },
       levelOrScore: number,
       observacoes: string,
-      rowIndex?: number
+      rowIndex?: number,
+      periodo: Periodo = 1
     ) => {
       const isCB = isCbOrchestra(student.orquestra);
       const is20 = uses20Scale(student.orquestra, student.grau);
-      const tabName = getTargetEvalTab(student.orquestra, sheetsMeta);
+      const tabName = getTargetEvalTab(student.orquestra, sheetsMeta, periodo);
       const isClearing = levelOrScore <= 0 && (!observacoes || observacoes.trim().length === 0);
 
       const targetNormName = cleanStudentName(student.nome);
@@ -595,6 +659,7 @@ export function useEvaluations() {
       if (isClearing) {
         setEvaluations((prev) => {
           const next = prev.filter((e) => {
+            if ((e.periodo || 1) !== periodo) return true;
             const eNormName = cleanStudentName(e.nomeAluno);
             const eNormOrch = normalizeOrchestra(e.orquestra).toLowerCase();
             if (eNormName === targetNormName) {
@@ -609,8 +674,9 @@ export function useEvaluations() {
         });
       } else {
         const updatedEval: Evaluation = {
-          id: `eval-${student.nome.toLowerCase().replace(/\s+/g, '-')}`,
+          id: `eval-p${periodo}-${student.nome.toLowerCase().replace(/\s+/g, '-')}`,
           rowIndex: rowIndex || -1,
+          periodo,
           ordem: student.numero || '',
           nomeAluno: student.nome,
           grau: student.grau || '',
@@ -628,19 +694,39 @@ export function useEvaluations() {
 
       // 2. Gravação / Limpeza cirúrgica no Google Sheets
       try {
-        const tabs = getEvalTabs(sheetsMeta);
-        // Lista de abas a verificar caso seja limpeza (para não deixar registos fantasma)
+        const tabs = await ensureTabsExist(periodo);
+        // Lista de abas do período a verificar caso seja limpeza
+        const clearingCandidates =
+          periodo === 1
+            ? [tabName, tabs.secundarioTab, tabs.cbTab, 'Avaliações', 'Avaliações CB', 'Avaliações Secundário']
+            : [tabName, tabs.secundarioTab, tabs.cbTab];
+
         const tabsToProcess = isClearing
-          ? Array.from(new Set([tabName, tabs.secundarioTab, tabs.cbTab, 'Avaliações', 'Avaliações CB', 'Avaliações Secundário']))
-              .filter((t) => !sheetsMeta?.sheets?.length || sheetsMeta.sheets.some((s) => s.properties.title.toLowerCase() === t.toLowerCase()))
+          ? Array.from(new Set(clearingCandidates)).filter(
+              (t) => !sheetsMeta?.sheets?.length || sheetsMeta.sheets.some((s) => s.properties.title.toLowerCase() === t.toLowerCase())
+            )
           : [tabName];
 
         for (const currentTab of tabsToProcess) {
           try {
-            const rows = await readRange(config.spreadsheetId, formatSheetRange(currentTab, 'A:G'));
-            if (!rows || rows.length <= 1) continue;
+            let rows: string[][] = [];
+            try {
+              rows = await readRange(config.spreadsheetId, formatSheetRange(currentTab, 'A:G'));
+            } catch {
+              rows = [];
+            }
 
-            const mapping = parseHeader(rows[0]);
+            if (isClearing && (!rows || rows.length <= 1)) continue;
+
+            // Se a aba está completamente vazia e não estamos a limpar, escreve o cabeçalho primeiro
+            if (!isClearing && (!rows || rows.length === 0)) {
+              const header = isCB ? USER_EVAL_HEADER_CB : USER_EVAL_HEADER_SEC;
+              const endCol = isCB ? 'G' : 'F';
+              await updateRange(config.spreadsheetId, formatSheetRange(currentTab, `A1:${endCol}1`), [header]);
+              rows = [header];
+            }
+
+            const mapping = parseHeader(rows[0] || (isCB ? USER_EVAL_HEADER_CB : USER_EVAL_HEADER_SEC));
             const nameColIdx = mapping.colNome !== -1 ? mapping.colNome : 1;
             const classColIdx = mapping.colClassificacao !== -1 ? mapping.colClassificacao : 5;
             const obsColIdx = mapping.colObservacoes !== -1 ? mapping.colObservacoes : 6;
@@ -739,26 +825,31 @@ export function useEvaluations() {
         toast.error(`Erro ao atualizar no Google Sheets: ${err instanceof Error ? err.message : 'Erro'}`);
       }
     },
-    [config, sheetsMeta, updateEvaluation]
+    [config, sheetsMeta, updateEvaluation, ensureTabsExist]
   );
 
-  // Guarda todas as avaliações no Google Sheets (sincronizando todos os alunos nas respetivas abas)
+  // Guarda todas as avaliações de um período no Google Sheets (sincronizando todos os alunos nas respetivas abas)
   const saveAllEvaluations = useCallback(
-    async (evalsToSave: Evaluation[], allStudents?: Student[]) => {
-      const validEvals = evalsToSave.filter(
-        (ev) => (ev.pontuacao && ev.pontuacao > 0) || (ev.observacoes && ev.observacoes.trim().length > 0)
-      );
-      setEvaluations(validEvals);
-      safeStorage.setItem(CACHE_EVALS_KEY, JSON.stringify(validEvals));
+    async (evalsToSave: Evaluation[], allStudents?: Student[], periodo: Periodo = 1) => {
+      const validEvals = evalsToSave
+        .filter((ev) => (ev.pontuacao && ev.pontuacao > 0) || (ev.observacoes && ev.observacoes.trim().length > 0))
+        .map((ev) => ({ ...ev, periodo }));
+
+      setEvaluations((prev) => {
+        const otherPeriods = prev.filter((e) => (e.periodo || 1) !== periodo);
+        const merged = [...otherPeriods, ...validEvals];
+        safeStorage.setItem(CACHE_EVALS_KEY, JSON.stringify(merged));
+        return merged;
+      });
 
       if (!config) {
-        toast.success('Avaliações guardadas localmente!');
+        toast.success(`Avaliações do ${periodo}º Período guardadas localmente!`);
         return;
       }
 
-      const toastId = toast.loading('A guardar no Google Sheets...');
+      const toastId = toast.loading(`A guardar ${periodo}º Período no Google Sheets...`);
       try {
-        const tabs = getEvalTabs(sheetsMeta);
+        const tabs = await ensureTabsExist(periodo);
         const evalMap = new Map<string, Evaluation>();
         validEvals.forEach((ev) => {
           const key = `${(ev.nomeAluno || '').trim().toLowerCase()}|${normalizeOrchestra(ev.orquestra).toLowerCase()}`;
@@ -770,7 +861,7 @@ export function useEvaluations() {
         const cbStudents = studentsList.filter((s) => isCbOrchestra(s.orquestra));
         const secStudents = studentsList.filter((s) => !isCbOrchestra(s.orquestra));
 
-        // 1. Sincroniza aba CB (Académica e Juvenil)
+        // 1. Sincroniza aba CB do período (Académica e Juvenil)
         if (cbStudents.length > 0) {
           const rowsCb: string[][] = [USER_EVAL_HEADER_CB];
           cbStudents.forEach((s, idx) => {
@@ -789,7 +880,7 @@ export function useEvaluations() {
           await updateRange(config.spreadsheetId, formatSheetRange(tabs.cbTab, `A1:G${rowsCb.length}`), rowsCb);
         }
 
-        // 2. Sincroniza aba Secundário (Artave e 10º ano)
+        // 2. Sincroniza aba Secundário do período (Artave e 10º ano)
         if (secStudents.length > 0) {
           const rowsSec: string[][] = [USER_EVAL_HEADER_SEC];
           secStudents.forEach((s, idx) => {
@@ -807,24 +898,26 @@ export function useEvaluations() {
           await updateRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, `A1:F${rowsSec.length}`), rowsSec);
         }
 
-        toast.success(`Avaliações sincronizadas no Google Sheets!`, { id: toastId });
+        toast.success(`Avaliações do ${periodo}º Período sincronizadas no Google Sheets!`, { id: toastId });
         await load();
       } catch (err) {
         toast.error(`Erro ao guardar: ${err instanceof Error ? err.message : 'Erro'}`, { id: toastId });
       }
     },
-    [config, sheetsMeta, load]
+    [config, ensureTabsExist, load]
   );
 
   const addEvaluation = useCallback(
     async (ev: Omit<Evaluation, 'id' | 'rowIndex'>) => {
+      const targetPeriodo = ev.periodo || 1;
       const newEval: Evaluation = {
         ...ev,
-        id: `eval-new-${Date.now()}`,
+        periodo: targetPeriodo,
+        id: `eval-p${targetPeriodo}-new-${Date.now()}`,
         rowIndex: evaluations.length + 2,
       };
-      const updatedList = [...evaluations, newEval];
-      await saveAllEvaluations(updatedList);
+      const periodEvals = evaluations.filter((e) => (e.periodo || 1) === targetPeriodo);
+      await saveAllEvaluations([...periodEvals, newEval], undefined, targetPeriodo);
     },
     [evaluations, saveAllEvaluations]
   );
@@ -841,7 +934,8 @@ export function useEvaluations() {
         },
         0,
         '',
-        ev.rowIndex
+        ev.rowIndex,
+        ev.periodo || 1
       );
       toast.success(`Classificação de ${ev.nomeAluno} limpa no Google Sheets.`);
     },
@@ -851,15 +945,11 @@ export function useEvaluations() {
   const ensureHeaders = useCallback(async () => {
     if (!config) return;
     try {
-      const tabs = getEvalTabs(sheetsMeta);
-      await Promise.all([
-        ensureSheetExists(config.spreadsheetId, sheetsMeta?.sheets, tabs.cbTab, USER_EVAL_HEADER_CB),
-        ensureSheetExists(config.spreadsheetId, sheetsMeta?.sheets, tabs.secundarioTab, USER_EVAL_HEADER_SEC),
-      ]);
+      await ensureTabsExist();
     } catch {
       // Ignora erro inicial
     }
-  }, [config, sheetsMeta]);
+  }, [config, ensureTabsExist]);
 
   return {
     evaluations,
