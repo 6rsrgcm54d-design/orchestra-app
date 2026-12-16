@@ -1,6 +1,7 @@
 import React from 'react';
-import { Sun, Moon, RefreshCw, Unplug, Cloud, HardDrive, Menu } from 'lucide-react';
+import { Sun, Moon, RefreshCw, Unplug, Cloud, HardDrive, Menu, Smartphone } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { usePwaInstall } from '../../hooks/usePwaInstall';
 import type { GoogleUser, NavModule } from '../../types';
 import { MAESTRO_AVATAR } from '../../assets/avatar';
 
@@ -43,6 +44,7 @@ export default function TopBar({
   onToggleSidebar,
 }: TopBarProps) {
   const { theme, toggleTheme } = useTheme();
+  const { showInstallButton, promptInstall } = usePwaInstall();
 
   return (
     <header className="flex items-center justify-between px-4 sm:px-6 py-3 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 sticky top-0 z-30">
@@ -84,6 +86,18 @@ export default function TopBar({
 
       {/* Right: actions + user */}
       <div className="flex items-center gap-2">
+        {/* Install App button (Android / PWA) */}
+        {showInstallButton && (
+          <button
+            onClick={promptInstall}
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-all shadow-sm active:scale-95"
+            title="Instalar OrquestraApp como aplicação no telemóvel ou tablet"
+          >
+            <Smartphone size={14} />
+            <span>Instalar App</span>
+          </button>
+        )}
+
         {/* Connect to Google Sheets button (if in local mode) */}
         {isLocalMode && (
           <button
