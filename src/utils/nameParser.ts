@@ -14,13 +14,25 @@ export const DEFAULT_LEVEL_TEMPLATES: Record<number, string> = {
   1: 'não atingiu o nível mínimo exigido para o programa da orquestra.',
 };
 
-export const LEVEL_LABELS: Record<number, { label: string; badge: string; stars: string }> = {
-  5: { label: 'Excelente', badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700', stars: '★★★★★' },
-  4: { label: 'Bom', badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-300 dark:border-blue-700', stars: '★★★★☆' },
-  3: { label: 'Satisfatório', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-700', stars: '★★★☆☆' },
-  2: { label: 'Insuficiente', badge: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border-orange-300 dark:border-orange-700', stars: '★★☆☆☆' },
-  1: { label: 'Muito Fraco', badge: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border-rose-300 dark:border-rose-700', stars: '★☆☆☆☆' },
+export const LEVEL_LABELS: Record<number, { label: string; range20: string; badge: string; stars: string }> = {
+  5: { label: 'Excelente', range20: '18–20', badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700', stars: '★★★★★' },
+  4: { label: 'Bom', range20: '14–17', badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-300 dark:border-blue-700', stars: '★★★★☆' },
+  3: { label: 'Satisfatório', range20: '10–13', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300 dark:border-amber-700', stars: '★★★☆☆' },
+  2: { label: 'Insuficiente', range20: '5–9', badge: 'bg-orange-100 text-orange-800 dark:bg-orange-950/60 dark:text-orange-300 border-orange-300 dark:border-orange-700', stars: '★★☆☆☆' },
+  1: { label: 'Muito Fraco', range20: '0–5', badge: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border-rose-300 dark:border-rose-700', stars: '★☆☆☆☆' },
 };
+
+/**
+ * Converte uma classificação na escala 0 a 20 para o nível equivalente de 1 a 5:
+ * 5 (18-20), 4 (14-17), 3 (10-13), 2 (5-9), 1 (0-5 / <5).
+ */
+export function score20ToLevel(score: number): number {
+  if (score >= 18) return 5;
+  if (score >= 14) return 4;
+  if (score >= 10) return 3;
+  if (score >= 5) return 2;
+  return 1;
+}
 
 const TEMPLATES_STORAGE_KEY = 'orchestra_level_observation_templates';
 

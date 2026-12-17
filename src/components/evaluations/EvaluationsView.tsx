@@ -27,6 +27,7 @@ import {
   LEVEL_LABELS,
   DEFAULT_LEVEL_TEMPLATES,
   getStoredLevelTemplates,
+  score20ToLevel,
 } from '../../utils/nameParser';
 import { isCbOrchestra, uses20Scale, normalizeOrchestra } from '../../hooks/useEvaluations';
 import { isSameOrchestra, normalizeOrchestraName, sanitizeOrchestraList, CANONICAL_ORCHESTRAS } from '../../utils/orchestras';
@@ -62,27 +63,12 @@ function studentKey(nome: string, orquestra?: string): string {
 
 function getScore20Badge(score?: number | null) {
   if (score === undefined || score === null || score <= 0) return null;
-  if (score >= 18) {
-    return {
-      label: 'Excelente',
-      classes: 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800',
-    };
-  }
-  if (score >= 14) {
-    return {
-      label: 'Bom',
-      classes: 'bg-blue-100 dark:bg-blue-950/60 text-blue-800 dark:text-blue-300 border-blue-300 dark:border-blue-800',
-    };
-  }
-  if (score >= 10) {
-    return {
-      label: 'Suficiente',
-      classes: 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800',
-    };
-  }
+  const lvl = score20ToLevel(score);
+  const meta = LEVEL_LABELS[lvl];
+  if (!meta) return null;
   return {
-    label: 'Insuficiente',
-    classes: 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border-rose-300 dark:border-rose-800',
+    label: meta.label,
+    classes: meta.badge,
   };
 }
 
@@ -167,22 +153,35 @@ export default function EvaluationsView({
     periodEvaluations.forEach((ev) => {
       if ((ev.pontuacao && ev.pontuacao > 0) || (ev.observacoes && ev.observacoes.trim().length > 0)) {
         const key = studentKey(ev.nomeAluno, ev.orquestra);
-        map[key] = ev;
-        const keyNameOnly = studentKey(ev.nomeAluno, '');
-        if (!map[keyNameOnly]) {
-          map[keyNameOnly] = ev;
-        }
-
         const is20 = uses20Scale(ev.orquestra, ev.grau);
+        let enrichedEv = ev;
+
         if (is20 && ev.pontuacao > 0) {
           sMap[key] = String(ev.classificacao20 ?? ev.pontuacao);
+          if (!ev.observacoes || !ev.observacoes.trim()) {
+            const equivLevel = score20ToLevel(ev.pontuacao);
+            enrichedEv = {
+              ...ev,
+              observacoes: generateObservationText(
+                templates[equivLevel],
+                { nome: ev.nomeAluno, grau: ev.grau, naipe: ev.naipe, orquestra: ev.orquestra },
+                equivLevel
+              ),
+            };
+          }
+        }
+
+        map[key] = enrichedEv;
+        const keyNameOnly = studentKey(ev.nomeAluno, '');
+        if (!map[keyNameOnly]) {
+          map[keyNameOnly] = enrichedEv;
         }
       }
     });
 
     setEvalMap(map);
     setScore20Inputs(sMap);
-  }, [periodEvaluations]);
+  }, [periodEvaluations, templates]);
 
   // Orquestras musicais disponíveis
   const availableOrchestras = useMemo(() => {
@@ -386,8 +385,6 @@ export default function EvaluationsView({
 
       const clean = valStr.trim().replace(',', '.');
       const existing = evalMap[key] || evalMap[keyNameOnly];
-      const isCB = isCbOrchestra(student.orquestra);
-      const keepObs = isCB ? (existing?.observacoes || '') : '';
 
       // Se o utilizador apagou a nota (campo vazio ou 0)
       if (clean === '' || clean === '0') {
@@ -398,37 +395,15 @@ export default function EvaluationsView({
           return next;
         });
 
-        if (keepObs) {
-          const updated: Evaluation = {
-            id: existing?.id || `eval-p${selectedPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
-            rowIndex: existing?.rowIndex ?? -1,
-            periodo: selectedPeriodo,
-            ordem: student.numero || existing?.ordem || '',
-            nomeAluno: student.nome,
-            grau: student.grau || existing?.grau || '',
-            naipe: student.naipe || existing?.naipe || '',
-            orquestra: student.orquestra || existing?.orquestra || '',
-            pontuacao: 0,
-            classificacao20: undefined,
-            data: new Date().toISOString().split('T')[0],
-            observacoes: keepObs,
-          };
-          setEvalMap((prev) => ({
-            ...prev,
-            [key]: updated,
-            [keyNameOnly]: updated,
-          }));
-        } else {
-          setEvalMap((prev) => {
-            const next = { ...prev };
-            delete next[key];
-            delete next[keyNameOnly];
-            return next;
-          });
-        }
+        setEvalMap((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          delete next[keyNameOnly];
+          return next;
+        });
 
         if (onSaveSingleEvaluation) {
-          onSaveSingleEvaluation(student, 0, keepObs, existing?.rowIndex, selectedPeriodo).catch((e) => {
+          onSaveSingleEvaluation(student, 0, '', existing?.rowIndex, selectedPeriodo).catch((e) => {
             console.error('Erro ao limpar nota 0-20:', e);
           });
         }
@@ -438,6 +413,8 @@ export default function EvaluationsView({
       const num = parseFloat(clean);
       if (!isNaN(num) && num >= 0 && num <= 20) {
         const rounded = Math.round(num * 10) / 10;
+        const equivLevel = score20ToLevel(rounded);
+        const generatedObs = generateObservationText(templates[equivLevel], student, equivLevel);
         const updated: Evaluation = {
           id: existing?.id || `eval-p${selectedPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
           rowIndex: existing?.rowIndex ?? -1,
@@ -450,7 +427,7 @@ export default function EvaluationsView({
           pontuacao: rounded,
           classificacao20: rounded,
           data: new Date().toISOString().split('T')[0],
-          observacoes: keepObs,
+          observacoes: generatedObs,
         };
 
         setEvalMap((prev) => ({
@@ -460,7 +437,7 @@ export default function EvaluationsView({
         }));
 
         if (onSaveSingleEvaluation) {
-          onSaveSingleEvaluation(student, rounded, keepObs, existing?.rowIndex, selectedPeriodo).catch((e) => {
+          onSaveSingleEvaluation(student, rounded, generatedObs, existing?.rowIndex, selectedPeriodo).catch((e) => {
             console.error('Erro ao gravar nota 0-20:', e);
           });
         }
@@ -468,7 +445,7 @@ export default function EvaluationsView({
         toast.error('A classificação deve ser entre 0 e 20 valores.');
       }
     },
-    [evalMap, onSaveSingleEvaluation, score20Inputs, selectedPeriodo]
+    [evalMap, onSaveSingleEvaluation, score20Inputs, selectedPeriodo, templates]
   );
 
   // Digitação contínua com suporte a teclado numérico e auto-save debounced
@@ -489,37 +466,12 @@ export default function EvaluationsView({
 
     const clean = val.trim().replace(',', '.');
     if (clean === '' || clean === '0') {
-      const isCB = isCbOrchestra(student.orquestra);
-      const existing = evalMap[key] || evalMap[keyNameOnly];
-      const keepObs = isCB ? (existing?.observacoes || '') : '';
-
-      if (keepObs) {
-        const updated: Evaluation = {
-          id: existing?.id || `eval-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
-          rowIndex: existing?.rowIndex ?? -1,
-          ordem: student.numero || existing?.ordem || '',
-          nomeAluno: student.nome,
-          grau: student.grau || existing?.grau || '',
-          naipe: student.naipe || existing?.naipe || '',
-          orquestra: student.orquestra || existing?.orquestra || '',
-          pontuacao: 0,
-          classificacao20: undefined,
-          data: new Date().toISOString().split('T')[0],
-          observacoes: keepObs,
-        };
-        setEvalMap((prev) => ({
-          ...prev,
-          [key]: updated,
-          [keyNameOnly]: updated,
-        }));
-      } else {
-        setEvalMap((prev) => {
-          const next = { ...prev };
-          delete next[key];
-          delete next[keyNameOnly];
-          return next;
-        });
-      }
+      setEvalMap((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        delete next[keyNameOnly];
+        return next;
+      });
 
       saveTimeoutsRef.current[key] = setTimeout(() => {
         commitScore20(student, val);
@@ -531,9 +483,9 @@ export default function EvaluationsView({
     if (!isNaN(num) && num >= 0 && num <= 20) {
       const rounded = Math.round(num * 10) / 10;
       const existing = evalMap[key] || evalMap[keyNameOnly];
-      const isCB = isCbOrchestra(student.orquestra);
-      const keepObs = isCB ? (existing?.observacoes || '') : '';
       const targetPeriodo = selectedPeriodo;
+      const equivLevel = score20ToLevel(rounded);
+      const generatedObs = generateObservationText(templates[equivLevel], student, equivLevel);
       const updated: Evaluation = {
         id: existing?.id || `eval-p${targetPeriodo}-${student.id || student.nome.toLowerCase().replace(/\s+/g, '-')}`,
         rowIndex: existing?.rowIndex ?? -1,
@@ -546,7 +498,7 @@ export default function EvaluationsView({
         pontuacao: rounded,
         classificacao20: rounded,
         data: new Date().toISOString().split('T')[0],
-        observacoes: keepObs,
+        observacoes: generatedObs,
       };
 
       setEvalMap((prev) => ({
@@ -557,7 +509,7 @@ export default function EvaluationsView({
 
       saveTimeoutsRef.current[key] = setTimeout(() => {
         if (onSaveSingleEvaluation) {
-          onSaveSingleEvaluation(student, rounded, keepObs, existing?.rowIndex, targetPeriodo).catch((e) => {
+          onSaveSingleEvaluation(student, rounded, generatedObs, existing?.rowIndex, targetPeriodo).catch((e) => {
             console.error('Erro no auto-save 0-20:', e);
           });
         }
@@ -825,17 +777,15 @@ export default function EvaluationsView({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Botão Configurar Textos dos Níveis (1 a 5) - Exibido apenas quando relevante (CB ou Todas) */}
-          {!isSecundarioOnly && (
-            <button
-              onClick={() => setShowTemplatesModal(true)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl transition-all shadow-sm"
-              title="Personalize a frase gerada automaticamente para os níveis 1 a 5 (Curso Básico)"
-            >
-              <Settings2 size={15} className="text-orchestra-gold" />
-              <span>Configurar Textos (1 a 5)</span>
-            </button>
-          )}
+          {/* Botão Configurar Textos dos Níveis (1 a 5 / 0 a 20) */}
+          <button
+            onClick={() => setShowTemplatesModal(true)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl transition-all shadow-sm"
+            title="Personalize a frase gerada automaticamente para os níveis 1 a 5 e notas de 0 a 20"
+          >
+            <Settings2 size={15} className="text-orchestra-gold" />
+            <span>Configurar Textos (1 a 5)</span>
+          </button>
 
           {/* Botão Guardar no Google Sheets */}
           {onSaveAll && (
@@ -1173,14 +1123,10 @@ export default function EvaluationsView({
                     <th className="py-3 px-3 min-w-[120px]">Naipe</th>
                     <th className="py-3 px-3 min-w-[100px]">Orquestra</th>
 
-                    {isSecundarioOnly ? (
-                      <th className="py-3 px-4 min-w-[240px] text-center">Classificação Final (0 a 20)</th>
-                    ) : (
-                      <>
-                        <th className="py-3 px-4 min-w-[210px] text-center">Classificação</th>
-                        <th className="py-3 px-4 min-w-[260px]">Observações</th>
-                      </>
-                    )}
+                    <th className="py-3 px-4 min-w-[210px] text-center">
+                      {isSecundarioOnly ? 'Classificação Final (0 a 20)' : 'Classificação'}
+                    </th>
+                    <th className="py-3 px-4 min-w-[260px]">Observações</th>
 
                     <th className="py-3 px-2 w-10 text-center"></th>
                   </tr>
@@ -1188,13 +1134,13 @@ export default function EvaluationsView({
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700/60">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={isSecundarioOnly ? 7 : 8} className="py-12 text-center text-gray-400">
+                      <td colSpan={8} className="py-12 text-center text-gray-400">
                         A carregar alunos e avaliações...
                       </td>
                     </tr>
                   ) : filteredStudents.length === 0 ? (
                     <tr>
-                      <td colSpan={isSecundarioOnly ? 7 : 8} className="py-12 text-center text-gray-400">
+                      <td colSpan={8} className="py-12 text-center text-gray-400">
                         Nenhum aluno encontrado para os filtros selecionados.
                       </td>
                     </tr>
@@ -1354,37 +1300,29 @@ export default function EvaluationsView({
                             </td>
                           )}
 
-                          {/* Observações (Apenas exibidas se não for exclusivamente Secundário) */}
-                          {!isSecundarioOnly && (
-                            <td className="py-2 px-4">
-                              {isCB ? (
-                                <div className="relative group">
-                                  <input
-                                    type="text"
-                                    value={currentObs}
-                                    onChange={(e) => handleObservationChange(student, e.target.value)}
-                                    onBlur={() => handleObservationBlur(student)}
-                                    placeholder={
-                                      is20
-                                        ? 'Observações sobre o desempenho do aluno...'
-                                        : 'Clique num nível (1-5) para gerar ou escreva aqui...'
-                                    }
-                                    className="w-full px-2.5 py-1.5 text-xs bg-transparent hover:bg-white dark:hover:bg-gray-700/60 focus:bg-white dark:focus:bg-gray-700 border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-orchestra-gold rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-orchestra-gold transition-all"
-                                  />
-                                  {currentScore > 0 && !is20 && (
-                                    <Sparkles
-                                      size={12}
-                                      className="absolute right-2 top-1/2 -translate-y-1/2 text-amber-500 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity"
-                                    />
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="text-[11px] text-gray-400 italic bg-gray-50 dark:bg-gray-700/40 px-2 py-1 rounded">
-                                  Apenas classificação (0 a 20)
-                                </span>
+                          {/* Observações (geradas automaticamente tanto em 1-5 como em 0-20 e editáveis) */}
+                          <td className="py-2 px-4">
+                            <div className="relative group">
+                              <input
+                                type="text"
+                                value={currentObs}
+                                onChange={(e) => handleObservationChange(student, e.target.value)}
+                                onBlur={() => handleObservationBlur(student)}
+                                placeholder={
+                                  is20
+                                    ? 'Introduza uma nota (0-20) para gerar automaticamente ou escreva aqui...'
+                                    : 'Clique num nível (1-5) para gerar ou escreva aqui...'
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-transparent hover:bg-white dark:hover:bg-gray-700/60 focus:bg-white dark:focus:bg-gray-700 border border-transparent hover:border-gray-200 dark:hover:border-gray-600 focus:border-orchestra-gold rounded-lg text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-orchestra-gold transition-all"
+                              />
+                              {currentScore > 0 && (
+                                <Sparkles
+                                  size={12}
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 text-amber-500 opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity"
+                                />
                               )}
-                            </td>
-                          )}
+                            </div>
+                          </td>
 
                           {/* Ação Limpar */}
                           <td className="py-3 px-2 text-center">

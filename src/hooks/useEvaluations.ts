@@ -41,6 +41,7 @@ export const USER_EVAL_HEADER_SEC = [
   'Naipe',
   'Orquestra',
   'Classificação Final',
+  'Observações',
 ];
 
 export const USER_EVAL_HEADER = USER_EVAL_HEADER_CB;
@@ -721,8 +722,7 @@ export function useEvaluations() {
             // Se a aba está completamente vazia e não estamos a limpar, escreve o cabeçalho primeiro
             if (!isClearing && (!rows || rows.length === 0)) {
               const header = isCB ? USER_EVAL_HEADER_CB : USER_EVAL_HEADER_SEC;
-              const endCol = isCB ? 'G' : 'F';
-              await updateRange(config.spreadsheetId, formatSheetRange(currentTab, `A1:${endCol}1`), [header]);
+              await updateRange(config.spreadsheetId, formatSheetRange(currentTab, 'A1:G1'), [header]);
               rows = [header];
             }
 
@@ -796,7 +796,7 @@ export function useEvaluations() {
 
                 if (mapping.colObservacoes !== -1) {
                   existingRow[obsColIdx] = observacoes || '';
-                } else if (isCB && currentTab === tabs.cbTab) {
+                } else {
                   existingRow[6] = observacoes || '';
                 }
 
@@ -809,11 +809,16 @@ export function useEvaluations() {
               } else if (currentTab === tabName) {
                 // Se não existe na aba de destino e NÃO é limpeza, cria nova linha
                 const scoreStr = levelOrScore > 0 ? String(levelOrScore) : '';
-                const newRow = isCB
-                  ? [student.numero || '', student.nome, student.grau || '', student.naipe || '', student.orquestra || '', scoreStr, observacoes || '']
-                  : [student.numero || '', student.nome, student.grau || '', student.naipe || '', student.orquestra || '', scoreStr];
-                const endCol = isCB ? 'G' : 'F';
-                await appendRows(config.spreadsheetId, formatSheetRange(currentTab, `A:${endCol}`), [newRow]);
+                const newRow = [
+                  student.numero || '',
+                  student.nome,
+                  student.grau || '',
+                  student.naipe || '',
+                  student.orquestra || '',
+                  scoreStr,
+                  observacoes || '',
+                ];
+                await appendRows(config.spreadsheetId, formatSheetRange(currentTab, 'A:G'), [newRow]);
               }
             }
           } catch (tabErr) {
@@ -893,9 +898,10 @@ export function useEvaluations() {
               s.naipe || '',
               s.orquestra || '',
               ev && ev.pontuacao > 0 ? String(ev.pontuacao) : '',
+              ev ? ev.observacoes || '' : '',
             ]);
           });
-          await updateRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, `A1:F${rowsSec.length}`), rowsSec);
+          await updateRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, `A1:G${rowsSec.length}`), rowsSec);
         }
 
         toast.success(`Avaliações do ${periodo}º Período sincronizadas no Google Sheets!`, { id: toastId });
@@ -999,7 +1005,7 @@ export function useEvaluations() {
 
           if (secStudents.length > 0) {
             try {
-              const existingSec = await readRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, 'A:F'));
+              const existingSec = await readRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, 'A:G'));
               if (!existingSec || existingSec.length <= 1) {
                 const rowsSec: string[][] = [
                   USER_EVAL_HEADER_SEC,
@@ -1010,9 +1016,10 @@ export function useEvaluations() {
                     s.naipe || '',
                     s.orquestra || '',
                     '',
+                    '',
                   ]),
                 ];
-                await updateRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, `A1:F${rowsSec.length}`), rowsSec);
+                await updateRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, `A1:G${rowsSec.length}`), rowsSec);
               }
             } catch {}
           }

@@ -184,7 +184,7 @@ function findSheet(ss, name) {
 function initDefaultSheet(ss, name, customHeaders) {
   var sheet = ss.insertSheet(name);
   var evalCbHeader = ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Nível', 'Observações'];
-  var evalSecHeader = ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'];
+  var evalSecHeader = ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final', 'Observações'];
   var provasHeader = ['Ordem', 'Nome Aluno', 'Naipe', 'Orquestra', 'Afinação', 'Precisão Rítmica', 'Tempo', 'Articulação', 'Dinâmicas', 'Fraseado', 'Timbre', 'Classificação final'];
   var headers = {
     'Académica': ['Nome', 'Chefes de Naipe', 'Grau', 'Naipe', 'Ativo'],
@@ -500,13 +500,13 @@ export const INITIAL_LOCAL_DATA: Record<string, string[][]> = {
     ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Nível', 'Observações'],
   ],
   'Avaliações Secundário': [
-    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'],
+    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final', 'Observações'],
   ],
   'Avaliações Secundário 2º Período': [
-    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'],
+    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final', 'Observações'],
   ],
   'Avaliações Secundário 3º Período': [
-    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final'],
+    ['Ordem', 'Nome Aluno', 'Grau', 'Naipe', 'Orquestra', 'Classificação Final', 'Observações'],
   ],
   Provas: [
     ['Ordem', 'Nome Aluno', 'Naipe', 'Orquestra', 'Afinação', 'Precisão Rítmica', 'Tempo', 'Articulação', 'Dinâmicas', 'Fraseado', 'Timbre', 'Classificação final'],

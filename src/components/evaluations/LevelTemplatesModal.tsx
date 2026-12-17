@@ -132,6 +132,9 @@ export default function LevelTemplatesModal({ templates, onSave, onClose }: Leve
                     <span className={`text-xs px-2 py-0.5 rounded-full font-bold border ${meta.badge}`}>
                       {meta.label}
                     </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                      0–20: {meta.range20}
+                    </span>
                     <span className="text-amber-400 text-xs tracking-wider hidden sm:inline">
                       {meta.stars}
                     </span>
