@@ -221,6 +221,28 @@ function initDefaultSheet(ss, name, customHeaders) {
 function jsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Função opcional que pode ser executada diretamente no editor do Apps Script
+// para criar imediatamente todas as abas de 1º, 2º e 3º Período.
+function criarAbasPeriodos() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var nomes = [
+    'Avaliações CB',
+    'Avaliações CB 2º Período',
+    'Avaliações CB 3º Período',
+    'Avaliações Secundário',
+    'Avaliações Secundário 2º Período',
+    'Avaliações Secundário 3º Período',
+    'Provas',
+    'Provas 2º Período',
+    'Provas 3º Período'
+  ];
+  nomes.forEach(function(nome) {
+    if (!findSheet(ss, nome)) {
+      initDefaultSheet(ss, nome);
+    }
+  });
 }`;
 
 // ─── Dados Iniciais da Orquestra (Modo Local) ──────────────────────────────────

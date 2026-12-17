@@ -643,6 +643,73 @@ export function useProvas() {
     }
   }, [config, ensureTabExists]);
 
+  // Cria explicitamente todas as abas de Provas para o 1º, 2º e 3º Período no Google Sheets
+  // sem alterar classificações já lançadas no 1º Período.
+  const createPeriodTabs = useCallback(
+    async (allStudents?: Student[]) => {
+      if (!config) {
+        toast.error('Ligue primeiro ao Google Sheets.');
+        return;
+      }
+      if (isLocalId(config.spreadsheetId)) {
+        toast.success('As abas de Provas (1º, 2º e 3º Período) já estão prontas no Modo Local!');
+        return;
+      }
+
+      const toastId = toast.loading('A criar abas de Provas (1º, 2º e 3º Período) no Google Sheets...');
+      try {
+        const periodos: Periodo[] = [1, 2, 3];
+        for (const p of periodos) {
+          const tabName = await ensureTabExists(p);
+          let existingRows: string[][] = [];
+          try {
+            existingRows = await readRange(config.spreadsheetId, formatSheetRange(tabName, 'A:Z'));
+          } catch {
+            existingRows = [];
+          }
+
+          if (!existingRows || existingRows.length <= 1) {
+            const rows: string[][] = [PROVAS_HEADER];
+            if (allStudents && allStudents.length > 0) {
+              const mapping = parseHeader(PROVAS_HEADER);
+              allStudents.forEach((s, idx) => {
+                rows.push(
+                  buildRowValues(
+                    s,
+                    {
+                      afinacao: null,
+                      precisaoRitmica: null,
+                      tempo: null,
+                      articulacao: null,
+                      dinamicas: null,
+                      fraseado: null,
+                      timbre: null,
+                      classificacaoFinal: null,
+                    },
+                    mapping,
+                    idx + 2
+                  )
+                );
+              });
+            }
+            const endColLetter = colToLetter(PROVAS_HEADER.length);
+            await updateRange(config.spreadsheetId, formatSheetRange(tabName, `A1:${endColLetter}${rows.length}`), rows);
+          }
+        }
+
+        await refreshMeta();
+        await load();
+        toast.success('Abas de Provas (1º, 2º e 3º Período) criadas e sincronizadas no Google Sheets!', { id: toastId, duration: 5000 });
+      } catch (err) {
+        toast.error(
+          `Erro ao criar abas de Provas: ${err instanceof Error ? err.message : 'Verifique se atualizou o código do Apps Script.'}`,
+          { id: toastId, duration: 6000 }
+        );
+      }
+    },
+    [config, ensureTabExists, refreshMeta, load]
+  );
+
   return {
     provas,
     isLoading,
@@ -651,5 +718,6 @@ export function useProvas() {
     saveSingleProva,
     saveAllProvas,
     ensureHeaders,
+    createPeriodTabs,
   };
 }

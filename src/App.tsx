@@ -256,6 +256,7 @@ function MainApp() {
     addEvaluation,
     removeEvaluation,
     ensureHeaders: ensureEvalsHeaders,
+    createPeriodTabs: createEvalPeriodTabs,
   } = useEvaluations();
 
   const {
@@ -287,6 +288,7 @@ function MainApp() {
     saveSingleProva,
     saveAllProvas,
     ensureHeaders: ensureProvasHeaders,
+    createPeriodTabs: createProvasPeriodTabs,
   } = useProvas();
 
   const {
@@ -382,6 +384,7 @@ function MainApp() {
       refreshMeta().then(() => {
         loadStudents();
         loadEvals();
+        loadProvas();
         loadWeeklyPlans();
       }).catch(() => {});
     }
@@ -533,6 +536,7 @@ function MainApp() {
             onUpdateEvaluation={updateEvaluation}
             onSaveSingleEvaluation={saveSingleEvaluation}
             onSaveAll={(evals, allStudents, periodo) => saveAllEvaluations(evals, allStudents || students, periodo)}
+            onCreatePeriodTabs={(allStudents) => createEvalPeriodTabs(allStudents || students)}
             onSaveLevelTemplates={saveLevelTemplates}
             onAdd={addEvaluation}
             onDelete={removeEvaluation}
@@ -547,6 +551,7 @@ function MainApp() {
             isLoading={provasLoading}
             onSaveSingleProva={saveSingleProva}
             onSaveAll={(pList, allS, periodo) => saveAllProvas(pList, allS || students, periodo)}
+            onCreatePeriodTabs={(allS) => createProvasPeriodTabs(allS || students)}
           />
         );
       case 'stagePlan':

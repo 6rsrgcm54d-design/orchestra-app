@@ -951,6 +951,86 @@ export function useEvaluations() {
     }
   }, [config, ensureTabsExist]);
 
+  // Cria explicitamente todas as abas de Avaliações para o 1º, 2º e 3º Período no Google Sheets
+  // e inicializa cabeçalhos + lista de alunos nas abas novas sem alterar classificações existentes.
+  const createPeriodTabs = useCallback(
+    async (allStudents?: Student[]) => {
+      if (!config) {
+        toast.error('Ligue primeiro ao Google Sheets.');
+        return;
+      }
+      if (isLocalId(config.spreadsheetId)) {
+        toast.success('As abas de 1º, 2º e 3º Período já estão prontas no Modo Local!');
+        return;
+      }
+
+      const toastId = toast.loading('A criar abas de Avaliações (1º, 2º e 3º Período) no Google Sheets...');
+      try {
+        await ensureTabsExist();
+        const studentsList = allStudents || [];
+        const cbStudents = studentsList.filter((s) => isCbOrchestra(s.orquestra));
+        const secStudents = studentsList.filter((s) => !isCbOrchestra(s.orquestra));
+
+        const periodos: Periodo[] = [1, 2, 3];
+        for (const p of periodos) {
+          const tabs = getEvalTabs(sheetsMeta, p);
+
+          // Preenche lista de alunos apenas se a aba estiver vazia (só cabeçalho ou 0 linhas)
+          if (cbStudents.length > 0) {
+            try {
+              const existingCb = await readRange(config.spreadsheetId, formatSheetRange(tabs.cbTab, 'A:G'));
+              if (!existingCb || existingCb.length <= 1) {
+                const rowsCb: string[][] = [
+                  USER_EVAL_HEADER_CB,
+                  ...cbStudents.map((s, idx) => [
+                    s.numero || String(idx + 1),
+                    s.nome,
+                    s.grau || '',
+                    s.naipe || '',
+                    s.orquestra || '',
+                    '',
+                    '',
+                  ]),
+                ];
+                await updateRange(config.spreadsheetId, formatSheetRange(tabs.cbTab, `A1:G${rowsCb.length}`), rowsCb);
+              }
+            } catch {}
+          }
+
+          if (secStudents.length > 0) {
+            try {
+              const existingSec = await readRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, 'A:F'));
+              if (!existingSec || existingSec.length <= 1) {
+                const rowsSec: string[][] = [
+                  USER_EVAL_HEADER_SEC,
+                  ...secStudents.map((s, idx) => [
+                    s.numero || String(idx + 1),
+                    s.nome,
+                    s.grau || '',
+                    s.naipe || '',
+                    s.orquestra || '',
+                    '',
+                  ]),
+                ];
+                await updateRange(config.spreadsheetId, formatSheetRange(tabs.secundarioTab, `A1:F${rowsSec.length}`), rowsSec);
+              }
+            } catch {}
+          }
+        }
+
+        await refreshMeta();
+        await load();
+        toast.success('Abas de Avaliações (1º, 2º e 3º Período) criadas e sincronizadas no Google Sheets!', { id: toastId, duration: 5000 });
+      } catch (err) {
+        toast.error(
+          `Erro ao criar abas: ${err instanceof Error ? err.message : 'Verifique se atualizou o código do Apps Script.'}`,
+          { id: toastId, duration: 6000 }
+        );
+      }
+    },
+    [config, sheetsMeta, ensureTabsExist, refreshMeta, load]
+  );
+
   return {
     evaluations,
     criteria,
@@ -967,5 +1047,6 @@ export function useEvaluations() {
     removeEvaluation,
     loadCriteria,
     ensureHeaders,
+    createPeriodTabs,
   };
 }

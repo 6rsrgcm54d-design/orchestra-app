@@ -11,6 +11,7 @@ import {
   Sparkles,
   TrendingUp,
   Calendar,
+  FileSpreadsheet,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import type { ProvaRecord, Student, Periodo } from '../../types';
@@ -38,6 +39,7 @@ interface ProvasViewProps {
     periodo?: Periodo
   ) => Promise<void>;
   onSaveAll?: (provas: ProvaRecord[], allStudents?: Student[], periodo?: Periodo) => Promise<void>;
+  onCreatePeriodTabs?: (allStudents?: Student[]) => Promise<void>;
 }
 
 function studentKey(nome: string, orquestra?: string): string {
@@ -203,6 +205,7 @@ export default function ProvasView({
   isLoading,
   onSaveSingleProva,
   onSaveAll,
+  onCreatePeriodTabs,
 }: ProvasViewProps) {
   // Período Letivo (1º, 2º, 3º Período)
   const [selectedPeriodo, setSelectedPeriodo] = useState<Periodo>(1);
@@ -505,37 +508,51 @@ export default function ProvasView({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-900/60 p-1 rounded-xl">
-          {PERIODOS.map((per) => {
-            const isActive = selectedPeriodo === per.value;
-            const count = periodCounts[per.value] || 0;
-            return (
-              <button
-                key={per.value}
-                type="button"
-                onClick={() => {
-                  setSelectedPeriodo(per.value);
-                  setHasUnsavedChanges(false);
-                }}
-                className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  isActive
-                    ? 'bg-orchestra-gold text-orchestra-navy shadow-sm'
-                    : 'text-gray-600 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-gray-800'
-                }`}
-              >
-                <span>{per.label}</span>
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-900/60 p-1 rounded-xl">
+            {PERIODOS.map((per) => {
+              const isActive = selectedPeriodo === per.value;
+              const count = periodCounts[per.value] || 0;
+              return (
+                <button
+                  key={per.value}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPeriodo(per.value);
+                    setHasUnsavedChanges(false);
+                  }}
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
                     isActive
-                      ? 'bg-orchestra-navy/15 text-orchestra-navy'
-                      : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
+                      ? 'bg-orchestra-gold text-orchestra-navy shadow-sm'
+                      : 'text-gray-600 dark:text-gray-300 hover:bg-white/70 dark:hover:bg-gray-800'
                   }`}
                 >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
+                  <span>{per.label}</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                      isActive
+                        ? 'bg-orchestra-navy/15 text-orchestra-navy'
+                        : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {onCreatePeriodTabs && (
+            <button
+              type="button"
+              onClick={() => onCreatePeriodTabs(students)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-200 dark:border-emerald-800/60 rounded-xl transition-all"
+              title="Criar no Google Sheets as abas de Provas do 1º, 2º e 3º Período (mantendo o 1º Período intacto)"
+            >
+              <FileSpreadsheet size={14} />
+              <span>Criar Abas (1º/2º/3º P)</span>
+            </button>
+          )}
         </div>
       </div>
 
