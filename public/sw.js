@@ -1,5 +1,5 @@
 // OrquestraApp Service Worker — PWA Android (Network-First com fallback offline)
-const CACHE_NAME = 'orquestraapp-pwa-v3';
+const CACHE_NAME = 'orquestraapp-pwa-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
