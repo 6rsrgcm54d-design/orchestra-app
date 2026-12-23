@@ -45,10 +45,16 @@ function singleFileBundlePlugin() {
         return match
       })
 
-      // 5. Inline favicon as data URI
-      const faviconPath = path.join(distDir, 'favicon.svg')
-      if (fs.existsSync(faviconPath)) {
-        const svgContent = fs.readFileSync(faviconPath, 'utf-8')
+      // 5. Inline favicon & apple-touch-icon as data URIs for standalone OrquestraApp.html
+      const faviconPngPath = path.join(distDir, 'favicon.png')
+      if (fs.existsSync(faviconPngPath)) {
+        const base64Png = fs.readFileSync(faviconPngPath).toString('base64')
+        const dataUri = `data:image/png;base64,${base64Png}`
+        html = html.replace(/href="[^"]*favicon\.png"/g, `href="${dataUri}"`)
+      }
+      const faviconSvgPath = path.join(distDir, 'favicon.svg')
+      if (fs.existsSync(faviconSvgPath)) {
+        const svgContent = fs.readFileSync(faviconSvgPath, 'utf-8')
         const base64Svg = Buffer.from(svgContent).toString('base64')
         const dataUri = `data:image/svg+xml;base64,${base64Svg}`
         html = html.replace(/href="[^"]*favicon\.svg"/g, `href="${dataUri}"`)

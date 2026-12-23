@@ -8,8 +8,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0f172a",
-  "theme_color": "#0f172a",
+  "background_color": "#4a0a18",
+  "theme_color": "#5c0d1e",
   "categories": ["education", "music", "productivity"],
   "icons": [
     {

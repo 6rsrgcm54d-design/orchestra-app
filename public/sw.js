@@ -1,10 +1,11 @@
 // OrquestraApp Service Worker — PWA Android (Network-First com fallback offline)
-const CACHE_NAME = 'orquestraapp-pwa-v1';
+const CACHE_NAME = 'orquestraapp-pwa-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './favicon.svg',
+  './favicon.png',
+  './apple-touch-icon.png',
   './icon-192.png',
   './icon-512.png'
 ];
