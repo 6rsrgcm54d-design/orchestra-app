@@ -50,7 +50,7 @@ function singleFileBundlePlugin() {
       if (fs.existsSync(faviconPngPath)) {
         const base64Png = fs.readFileSync(faviconPngPath).toString('base64')
         const dataUri = `data:image/png;base64,${base64Png}`
-        html = html.replace(/href="[^"]*favicon\.png"/g, `href="${dataUri}"`)
+        html = html.replace(/href="[^"]*favicon\.png[^"]*"/g, `href="${dataUri}"`)
       }
       const faviconSvgPath = path.join(distDir, 'favicon.svg')
       if (fs.existsSync(faviconSvgPath)) {
